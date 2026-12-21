@@ -8,6 +8,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 url = "2"
+adblock = { version = "0.13", features = ["content-blocking"] }
 
 [dev-dependencies]
 tempfile = "3"

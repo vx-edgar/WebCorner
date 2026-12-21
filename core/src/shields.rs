@@ -1,0 +1,131 @@
+//! Brave-style shields: ad/tracker blocking via Brave's adblock engine, and HTTPS upgrade.
+use adblock::lists::{FilterSet, ParseOptions};
+use adblock::request::Request;
+use adblock::Engine;
+
+/// Date the vendored lists were fetched; rewritten by scripts/update-lists.sh.
+/// macOS uses it as the cache key for compiled WebKit rule lists.
+pub const LISTS_VERSION: &str = "2026-12-21";
+
+pub const EASYLIST: &str = include_str!("../lists/easylist.txt");
+pub const EASYPRIVACY: &str = include_str!("../lists/easyprivacy.txt");
+
+/// Holds an `adblock::Engine`; not `Send`, so keep it on the main thread.
+pub struct Shields {
+    engine: Engine,
+}
+
+impl Shields {
+    fn from_lists(lists: &[&str]) -> Shields {
+        let mut set = FilterSet::new(false);
+        for l in lists {
+            set.add_filter_list(l.to_string(), ParseOptions::default());
+        }
+        Shields { engine: Engine::new_with_filter_set(set) }
+    }
+
+    pub fn bundled() -> Shields {
+        Self::from_lists(&[EASYLIST, EASYPRIVACY])
+    }
+
+    pub fn from_list(text: &str) -> Shields {
+        Self::from_lists(&[text])
+    }
+
+    /// `request_type` uses adblock's names: script, image, stylesheet, xmlhttprequest, document, …
+    pub fn should_block(&self, url: &str, source_url: &str, request_type: &str) -> bool {
+        if request_type == "document" {
+            return false;
+        }
+        match Request::new(url, source_url, request_type, "GET") {
+            Ok(r) => self.engine.check_network_request(&r).should_block(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// `http://` → `https://`, except localhost, `*.local` and IP literals.
+pub fn https_upgrade(url: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok()?;
+    if u.scheme() != "http" {
+        return None;
+    }
+    match u.host()? {
+        url::Host::Ipv4(_) | url::Host::Ipv6(_) => return None,
+        url::Host::Domain(d) => {
+            let d = d.to_ascii_lowercase();
+            if d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local") {
+                return None;
+            }
+        }
+    }
+    u.set_scheme("https").ok()?;
+    Some(u.to_string())
+}
+
+const CHUNK: usize = 50_000;
+
+/// WebKit content-blocker JSON for the lists, split into arrays of at most 50 000 rules.
+pub fn content_blocking_json(list_texts: &[&str]) -> Vec<String> {
+    let mut set = FilterSet::new(true); // into_content_blocking needs debug mode
+    for l in list_texts {
+        set.add_filter_list(l.to_string(), ParseOptions::default());
+    }
+    let Ok((rules, _unsupported)) = set.into_content_blocking() else { return Vec::new() };
+    rules
+        .chunks(CHUNK)
+        .filter_map(|c| serde_json::to_string(c).ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const LIST: &str = "||ads.example.com^\n@@||ads.example.com/allowed.js\n";
+
+    #[test] fn blocks_listed_third_party_script() {
+        let s = Shields::from_list(LIST);
+        assert!(s.should_block("https://ads.example.com/x.js", "https://news.site/", "script"));
+    }
+    #[test] fn exception_rule_wins() {
+        let s = Shields::from_list(LIST);
+        assert!(!s.should_block("https://ads.example.com/allowed.js", "https://news.site/", "script"));
+    }
+    #[test] fn never_blocks_top_level_document() {
+        let s = Shields::from_list(LIST);
+        assert!(!s.should_block("https://ads.example.com/", "https://ads.example.com/", "document"));
+    }
+    #[test] fn bad_url_is_not_blocked() { assert!(!Shields::from_list(LIST).should_block("not a url", "", "script")); }
+    #[test] fn bundled_lists_block_a_known_tracker() {
+        let t = std::time::Instant::now();
+        let s = Shields::bundled();
+        eprintln!("Shields::bundled() built in {:?}", t.elapsed());
+        assert!(s.should_block("https://www.google-analytics.com/analytics.js", "https://example.com/", "script"));
+        assert!(!s.should_block("https://example.com/app.js", "https://example.com/", "script"));
+    }
+    #[test] fn https_upgrade_cases() {
+        assert_eq!(https_upgrade("http://example.com/a?b=1").as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(https_upgrade("https://example.com/"), None);
+        assert_eq!(https_upgrade("http://localhost:3000/"), None);
+        assert_eq!(https_upgrade("http://192.168.1.1/"), None);
+        assert_eq!(https_upgrade("http://[::1]:8080/"), None);
+        assert_eq!(https_upgrade("http://printer.local/"), None);
+        assert_eq!(https_upgrade("http://example.com:8080/"), Some("https://example.com:8080/".into()));
+        assert_eq!(https_upgrade("garbage"), None);
+    }
+    #[test] fn content_blocking_json_is_valid_and_chunked() {
+        let chunks = content_blocking_json(&[LIST]);
+        assert!(!chunks.is_empty());
+        for c in &chunks {
+            let v: serde_json::Value = serde_json::from_str(c).unwrap();
+            let a = v.as_array().unwrap();
+            assert!(!a.is_empty() && a.len() <= 50_000);
+            assert!(a[0]["trigger"]["url-filter"].is_string());
+        }
+    }
+    #[test] fn bundled_lists_split_into_chunks_under_limit() {
+        let chunks = content_blocking_json(&[EASYLIST, EASYPRIVACY]);
+        let total: usize = chunks.iter().map(|c| serde_json::from_str::<Vec<serde_json::Value>>(c).unwrap().len()).sum();
+        assert!(chunks.len() >= 2, "{} rules in {} chunks", total, chunks.len());
+    }
+}
