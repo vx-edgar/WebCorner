@@ -539,6 +539,15 @@ impl App {
                 s.settings.material = material;
                 self.material = material::apply(&self.window, material);
             }
+            Command::SetColors { colors } => {
+                s.settings.colors = colors.clean();
+                let js = s.settings.colors.page_js();
+                for t in s.pads.iter().filter(|p| p.comms).flat_map(|p| &p.tabs) {
+                    if let Some(v) = self.tabs.get(t.id) {
+                        let _ = v.evaluate_script(&js);
+                    }
+                }
+            }
             Command::SetTheme { theme } => {
                 s.settings.theme = theme;
                 self.apply_theme();

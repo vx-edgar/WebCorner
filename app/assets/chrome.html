@@ -121,6 +121,8 @@
   body.vtabs.tcol .tab .fav { margin:0; }
   body.vtabs.tcol .tab.nofav span { display:block; flex:none; text-align:center; }
   body.vtabs.tcol .grp { width:30px; height:6px; padding:0; font-size:0; align-self:center; border-radius:3px; }
+  .crow { display:flex; align-items:center; justify-content:space-between; padding:4px 10px; }
+  .menu .crow input { width:34px; height:22px; padding:0; border:1px solid var(--line); border-radius:5px; background:none; cursor:pointer; }
   .menu input[type=range] { background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
   #dlmenu { width:310px; max-height:70vh; overflow-y:auto; }
   .dl { padding:7px 8px; border-radius:6px; }
@@ -172,6 +174,11 @@
     <button data-edge="bottom_left" title="Bottom-left corner">◣</button><button data-edge="bottom" title="Bottom edge">▼</button><button data-edge="bottom_right" title="Bottom-right corner">◢</button>
   </div>
   <hr><div id="materials"></div><hr><div id="themes"></div><hr>
+  <div class="lbl">Colors</div>
+  <label class="crow">Accent<input type="color" data-c="accent"></label>
+  <label class="crow">My chat bubbles<input type="color" data-c="mine"></label>
+  <label class="crow">Their chat bubbles<input type="color" data-c="theirs"></label>
+  <button id="resetcolors">Reset colors</button><hr>
   <div class="lbl">Opacity</div>
   <input type="range" id="opacity" min="30" max="100" step="5">
   <button id="vtabs">Vertical tabs</button>
@@ -249,6 +256,20 @@
   const MATERIALS = isMac
     ? [["liquid_glass", "Liquid Glass (macOS 26+)"], ["frosted", "Frosted glass"], ["plain", "No glass"]]
     : [["mica", "Mica"], ["acrylic", "Acrylic"], ["plain", "No glass"]];
+  // Built-in colors, shown in the pickers until the user picks their own (dark / light).
+  const COLOR_DEFAULTS = { accent: ["#6fb3a8", "#2f8f80"], mine: ["#1f5f56", "#d7f0eb"], theirs: ["#2a2d33", "#ffffff"] };
+  const pickColors = () => { const c = {}; document.querySelectorAll("[data-c]").forEach(i => c[i.dataset.c] = i.dataset.set ? i.value : null); return c; };
+  document.querySelectorAll("[data-c]").forEach(i => i.onchange = () => { i.dataset.set = "1"; send({ cmd: "set_colors", colors: pickColors() }); });
+  $("resetcolors").onclick = () => { send({ cmd: "set_colors", colors: {} }); closeMenus(); };
+  function renderColors() {
+    const c = S.colors || {}, light = matchMedia("(prefers-color-scheme: light)").matches;
+    document.querySelectorAll("[data-c]").forEach(i => {
+      const v = c[i.dataset.c];
+      i.value = v || COLOR_DEFAULTS[i.dataset.c][light ? 1 : 0];
+      if (v) i.dataset.set = "1"; else delete i.dataset.set;
+    });
+    if (c.accent) document.documentElement.style.setProperty("--acc", c.accent); else document.documentElement.style.removeProperty("--acc");
+  }
   function renderMaterials() {
     const active = S.material === "auto" ? (isMac ? "frosted" : "mica") : S.material;
     $("materials").replaceChildren(...MATERIALS.map(([id, label]) => {
@@ -571,6 +592,7 @@
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     renderMaterials();
+    renderColors();
     document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
     const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };
     const dir = S.edge === "top" || S.edge === "bottom" ? S.edge : side();

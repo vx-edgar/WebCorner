@@ -180,7 +180,7 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy) {
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy, &s.settings.colors.page_js()) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }
@@ -246,6 +246,7 @@ fn build_view(
     content: Rect,
     visible: bool,
     proxy: &EventLoopProxy<UserEvent>,
+    colors_js: &str,
 ) -> wry::Result<WebView> {
     let (p_ipc, p_load, p_title, p_new) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
     let notify_js = include_str!("../assets/notify.js").replace("__driftNotify__", if pad.notifications { "true" } else { "false" });
@@ -274,7 +275,7 @@ fn build_view(
         true
     });
     // Comms pages see through to the window's material (glass.js clears their backgrounds).
-    let builder = if comms { builder.with_transparent(true).with_initialization_script(include_str!("../assets/glass.js")) } else { builder };
+    let builder = if comms { builder.with_transparent(true).with_initialization_script(include_str!("../assets/glass.js")).with_initialization_script(colors_js) } else { builder };
     let view = builder
         .with_url(url)
         .with_bounds(crate::units::bounds(content))

@@ -53,6 +53,38 @@ pub enum Theme {
     System,
 }
 
+/// The user's own colors: the accent (app and chats) and the chat bubbles. `None` keeps the built-in color.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Colors {
+    pub accent: Option<String>,
+    pub mine: Option<String>,
+    pub theirs: Option<String>,
+}
+
+impl Colors {
+    /// Keep only "#rrggbb" values: they are written into page scripts and styles.
+    pub fn clean(self) -> Self {
+        let ok = |c: Option<String>| c.filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit()));
+        Colors { accent: ok(self.accent), mine: ok(self.mine), theirs: ok(self.theirs) }
+    }
+
+    /// Script that puts the colors on a Comms page (glass.js reads --wp-accent, --wp-out and --wp-in).
+    pub fn page_js(&self) -> String {
+        let c = self.clone().clean();
+        let set = |name: &str, v: &Option<String>| match v {
+            Some(v) => format!("s.setProperty('{name}','{v}');"),
+            None => format!("s.removeProperty('{name}');"),
+        };
+        format!(
+            "(function a(){{const e=document.documentElement;if(!e){{document.addEventListener('readystatechange',a,{{once:true}});return}}const s=e.style;{}{}{}}})();",
+            set("--wp-accent", &c.accent),
+            set("--wp-out", &c.mine),
+            set("--wp-in", &c.theirs)
+        )
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -69,13 +101,14 @@ pub struct Settings {
     pub opacity: u8,
     pub material: Material,
     pub theme: Theme,
+    pub colors: Colors,
     /// A cloud-synced folder that carries pads, tabs and settings to the user's other computers.
     pub sync_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto, theme: Theme::System, sync_dir: None }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None }
     }
 }
 

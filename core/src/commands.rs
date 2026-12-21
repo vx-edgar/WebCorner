@@ -1,6 +1,6 @@
 //! Commands the chrome UI posts over IPC, and the state it renders.
 use crate::download::DownloadId;
-use crate::session::{Edge, Material, PadId, Session, TabId, Theme};
+use crate::session::{Colors, Edge, Material, PadId, Session, TabId, Theme};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -48,6 +48,7 @@ pub enum Command {
     SetEdge { edge: Edge },
     SetMaterial { material: Material },
     SetTheme { theme: Theme },
+    SetColors { colors: Colors },
     /// Another account of the messenger at `url`, in the Comms pad.
     AddAccount { pad: PadId, url: String },
     SetVerticalTabs { on: bool },
@@ -142,7 +143,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "home": s.home, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "home": s.home, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]
@@ -161,6 +162,9 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
         assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
         assert_eq!(v["theme"], "system");
+        let c = Colors { accent: Some("#ff0000".into()), mine: Some("red');alert(1)//".into()), theirs: None }.clean();
+        assert_eq!((c.accent.as_deref(), c.mine.as_deref()), (Some("#ff0000"), None), "only #rrggbb reaches page scripts");
+        assert!(c.page_js().contains("setProperty('--wp-accent','#ff0000')") && c.page_js().contains("removeProperty('--wp-out')"));
         let (pd, tb) = (uuid::Uuid::from_u128(2), uuid::Uuid::from_u128(6));
         assert_eq!(parse(&format!(r#"{{"cmd":"split_add","pad":"{pd}","tab":"{tb}"}}"#)), Some(Command::SplitAdd { pad: pd, tab: tb }));
         let mut s = Session::default();
