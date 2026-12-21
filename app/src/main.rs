@@ -206,6 +206,10 @@ impl App {
                     self.apply(c, target, flow);
                 } else if let Some(b) = editing_message(&body) {
                     self.editing = b;
+                } else if let Some(open) = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("menu")?.as_bool()) {
+                    if let Some(v) = self.tabs.active(&self.session) {
+                        let _ = v.set_visible(!open);
+                    }
                 }
             }
             UserEvent::PageEditing(b) => self.editing = b,
