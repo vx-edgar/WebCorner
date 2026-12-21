@@ -430,7 +430,7 @@
     let fav = null;
     const g = glyph(t.url);
     if (g) fav = glyphEl(g, "fav glyph");
-    if (g && t.account_no) { fav.classList.add("acct"); fav.dataset.n = t.account_no; b.title = appName(t); }
+    if (g) { if (t.account_no) { fav.classList.add("acct"); fav.dataset.n = t.account_no; b.title = appName(t); } }
     else if (t.favicon) {
       fav = document.createElement("img");
       fav.className = "fav";
@@ -766,7 +766,7 @@
     $("shield").classList.toggle("on", !!(p && p.shields));
     $("bell").classList.toggle("on", !!(p && p.notifications));
     for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p && !S.home ? "visible" : "hidden";
-    const split = !!(p && p.panes.length > 1);
+    const split = !!(p && !S.home && p.panes.length > 1);
     $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
     if (split) $("splitdir").firstChild.innerHTML = p.split_rows ? '<path d="M4 5h16v14H4zM4 12h16"/>' : '<path d="M4 5h16v14H4zM12 5v14"/>';
     $("savepdf").style.display = t && /\.pdf$/i.test(t.url.split(/[?#]/)[0]) ? "flex" : "none";
