@@ -28,6 +28,9 @@ pub enum UserEvent {
     Notify { tab: TabId, title: String, body: String },
     NotificationClicked(TabId),
     LoadUrl(TabId, String),
+    /// macOS page zoom keys: 1 in, -1 out, 0 reset.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Zoom(TabId, i32),
     /// macOS: content-blocker JSON built off the main thread, ready to compile.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     ContentRules(Vec<String>),
@@ -63,6 +66,8 @@ pub struct App {
     pads: tabs::PadContexts,
     proxy: EventLoopProxy<UserEvent>,
     last_monitor_check: Instant,
+    /// macOS page zoom per tab, for this run only.
+    zoom: std::collections::HashMap<TabId, f64>,
 }
 
 fn data_dir() -> PathBuf {
@@ -267,6 +272,13 @@ impl App {
             UserEvent::LoadUrl(tab, url) => {
                 if let Some(v) = self.tabs.get(tab) {
                     let _ = v.load_url(&url);
+                }
+            }
+            UserEvent::Zoom(tab, dir) => {
+                let z = self.zoom.entry(tab).or_insert(1.0);
+                *z = commands::zoom_step(*z, dir);
+                if let Some(v) = self.tabs.get(tab) {
+                    let _ = v.zoom(*z);
                 }
             }
             UserEvent::ContentRules(chunks) => platform::compile_rules(chunks),
@@ -482,6 +494,7 @@ fn main() -> wry::Result<()> {
         pads: tabs::PadContexts::new(&data),
         proxy,
         last_monitor_check: Instant::now(),
+        zoom: Default::default(),
     };
     app.sync_tabs();
     app.refresh_ui();

@@ -135,6 +135,12 @@ impl Tabs {
     }
 }
 
+/// `{"zoom":1}` from zoom.js: 1 in, -1 out, 0 reset.
+fn zoom_message(body: &str) -> Option<i32> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v.get("zoom")?.as_i64().map(|z| z as i32)
+}
+
 /// `{"notify":{"title":..,"body":..}}` from notify.js.
 fn notify_message(body: &str) -> Option<(String, String)> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -182,10 +188,15 @@ fn build_view(
         .with_visible(visible)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_initialization_script(include_str!("../assets/editing.js"))
+        // Windows: WebView2's own Ctrl +/-/0, Ctrl+wheel and pinch zoom. macOS: zoom.js sends keys to us.
+        .with_hotkeys_zoom(cfg!(windows))
+        .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/zoom.js") } else { "" })
         .with_initialization_script(notify_js)
         .with_ipc_handler(move |req| {
             if let Some(b) = crate::editing_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::PageEditing(b));
+            } else if let Some(dir) = zoom_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::Zoom(tab, dir));
             } else if let Some((title, body)) = notify_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::Notify { tab, title, body });
             }

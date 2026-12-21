@@ -32,6 +32,18 @@ pub enum Command {
     Quit,
 }
 
+/// Chrome's page zoom levels.
+const ZOOM_LEVELS: [f64; 17] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0];
+
+/// Next zoom level from `cur`: `dir` > 0 in, < 0 out, 0 back to 100%.
+pub fn zoom_step(cur: f64, dir: i32) -> f64 {
+    match dir.signum() {
+        1 => ZOOM_LEVELS.iter().copied().find(|&z| z > cur + 1e-6).unwrap_or(5.0),
+        -1 => ZOOM_LEVELS.iter().rev().copied().find(|&z| z < cur - 1e-6).unwrap_or(0.25),
+        _ => 1.0,
+    }
+}
+
 pub fn parse(json: &str) -> Option<Command> {
     serde_json::from_str(json).ok()
 }
@@ -86,6 +98,14 @@ mod tests {
         let (p, t) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
         assert_eq!(parse(&format!(r#"{{"cmd":"pin_tab","pad":"{p}","tab":"{t}","on":true}}"#)), Some(Command::PinTab { pad: p, tab: t, on: true }));
         assert_eq!(parse(&format!(r#"{{"cmd":"set_tab_group","pad":"{p}","tab":"{t}","group":null}}"#)), Some(Command::SetTabGroup { pad: p, tab: t, group: None }));
+    }
+    #[test] fn zoom_steps_like_chrome() {
+        assert_eq!(zoom_step(1.0, 1), 1.1);
+        assert_eq!(zoom_step(1.0, -1), 0.9);
+        assert_eq!(zoom_step(5.0, 1), 5.0);
+        assert_eq!(zoom_step(0.25, -1), 0.25);
+        assert_eq!(zoom_step(1.3, -1), 1.25);
+        assert_eq!(zoom_step(2.5, 0), 1.0);
     }
     #[test] fn parses_tuck_and_stay() {
         assert_eq!(parse(r#"{"cmd":"tuck"}"#), Some(Command::Tuck));
