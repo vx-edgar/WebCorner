@@ -25,6 +25,7 @@ pub enum Command {
     SelectTab { pad: PadId, tab: TabId },
     CommsHome { pad: PadId },
     SplitAdd { pad: PadId, tab: TabId },
+    SetSplitSizes { pad: PadId, sizes: Vec<f64> },
     SplitRemove { pad: PadId, tab: TabId },
     SplitClear { pad: PadId },
     SetSplitRows { pad: PadId, on: bool },
@@ -139,6 +140,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "comms": p.comms,
                 "panes": p.panes(),
                 "split_rows": p.split_rows,
+                "split_sizes": p.split_sizes,
                 "unread": p.tabs.iter().map(|t| crate::session::unread(&t.title)).sum::<u32>(),
                 "selected_tab": p.selected_tab,
             })

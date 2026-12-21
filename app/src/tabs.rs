@@ -168,7 +168,7 @@ impl Tabs {
             .find(|p| Some(p.id) == s.selected_pad && !s.home)
             .map(|p| {
                 let panes = p.panes();
-                panes.iter().copied().zip(drift_core::layout::split_rects(content, panes.len(), p.split_rows)).collect()
+                panes.iter().copied().zip(drift_core::layout::split_rects(content, panes.len(), p.split_rows, &p.split_sizes)).collect()
             })
             .unwrap_or_default();
         for pad in &s.pads {

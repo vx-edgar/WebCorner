@@ -68,18 +68,23 @@ pub fn layout(edge: Edge, w: i32, h: i32, tab_col: i32) -> Layout {
 }
 
 /// Space between split-view panes.
-pub const SPLIT_GAP: i32 = 4;
+pub const SPLIT_GAP: i32 = 8; // wide enough to grab and drag
 
 /// `n` equal panes filling `content`, side by side or stacked (`rows`).
-pub fn split_rects(content: Rect, n: usize, rows: bool) -> Vec<Rect> {
+/// `sizes`: each pane's share (summing to 1), as the user dragged them; equal shares when it doesn't fit `n`.
+pub fn split_rects(content: Rect, n: usize, rows: bool, sizes: &[f64]) -> Vec<Rect> {
     let n = n.max(1) as i32;
     let total = if rows { content.h } else { content.w };
-    let each = ((total - SPLIT_GAP * (n - 1)) / n).max(0);
+    let room = (total - SPLIT_GAP * (n - 1)).max(0);
+    let share = |i: i32| if sizes.len() == n as usize { sizes[i as usize] } else { 1.0 / n as f64 };
+    let mut off = 0;
     (0..n)
         .map(|i| {
-            let off = i * (each + SPLIT_GAP);
+            let start = off;
             // The last pane takes the rounding leftover, so the panes always reach the edge.
-            let len = if i == n - 1 { (total - off).max(0) } else { each };
+            let len = if i == n - 1 { (total - start).max(0) } else { (room as f64 * share(i)).floor() as i32 };
+            off = start + len + SPLIT_GAP;
+            let off = start;
             if rows {
                 Rect { x: content.x, y: content.y + off, w: content.w, h: len }
             } else {
@@ -96,14 +101,18 @@ mod split_tests {
     #[test]
     fn panes_fill_the_content_with_gaps() {
         let c = Rect { x: 5, y: 36, w: 400, h: 600 };
-        assert_eq!(split_rects(c, 1, false), vec![c]);
-        let cols = split_rects(c, 3, false);
+        assert_eq!(split_rects(c, 1, false, &[]), vec![c]);
+        let cols = split_rects(c, 3, false, &[]);
         assert_eq!(cols.len(), 3);
-        assert_eq!(cols[0], Rect { x: 5, y: 36, w: 130, h: 600 });
-        assert_eq!(cols[1].x, 5 + 130 + SPLIT_GAP);
+        assert_eq!(cols[0], Rect { x: 5, y: 36, w: 128, h: 600 });
+        assert_eq!(cols[1].x, 5 + 128 + SPLIT_GAP);
         assert_eq!(cols[2].x + cols[2].w, c.x + c.w);
-        let rows = split_rects(c, 2, true);
-        assert_eq!(rows[0], Rect { x: 5, y: 36, w: 400, h: 298 });
+        let rows = split_rects(c, 2, true, &[0.25, 0.75]);
+        assert_eq!(rows[0].h, 148);
+        assert_eq!(rows[1].y, 36 + 148 + SPLIT_GAP);
+        assert_eq!(rows[1].y + rows[1].h, c.y + c.h);
+        let rows = split_rects(c, 2, true, &[]);
+        assert_eq!(rows[0], Rect { x: 5, y: 36, w: 400, h: 296 });
         assert_eq!(rows[1].y + rows[1].h, c.y + c.h);
     }
 }

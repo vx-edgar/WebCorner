@@ -260,7 +260,14 @@ impl App {
     }
 
     fn refresh_ui(&self) {
-        let js = format!("render({})", commands::ui_state_json(&self.session, self.stay, self.material));
+        // The page area, in CSS pixels, so split-view dividers can be drawn in the gaps between panes.
+        let c = self.content_rect();
+        let k = if cfg!(target_os = "macos") { 1.0 } else { self.window.scale_factor() };
+        let js = format!(
+            "render(Object.assign({}, {{content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
+            commands::ui_state_json(&self.session, self.stay, self.material),
+            c.x as f64 / k, c.y as f64 / k, c.w as f64 / k, c.h as f64 / k
+        );
         let _ = self.chrome.evaluate_script(&js);
     }
 
@@ -466,6 +473,7 @@ impl App {
                 s.split_add(pad, tab);
             }
             Command::SplitRemove { pad, tab } => s.split_remove(pad, tab),
+            Command::SetSplitSizes { pad, sizes } => s.set_split_sizes(pad, sizes),
             Command::SplitClear { pad } => s.split_clear(pad),
             Command::SetSplitRows { pad, on } => s.set_split_rows(pad, on),
             Command::SelectTabIndex { n } => {

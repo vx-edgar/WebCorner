@@ -148,6 +148,8 @@ pub struct Pad {
     pub split: Vec<TabId>,
     /// Split panes stacked top to bottom instead of side by side.
     pub split_rows: bool,
+    /// Each split pane's share of the room, from dragging the dividers; empty = equal.
+    pub split_sizes: Vec<f64>,
 }
 
 impl Default for Pad {
@@ -163,6 +165,7 @@ impl Default for Pad {
             comms: false,
             split: Vec::new(),
             split_rows: false,
+            split_sizes: Vec::new(),
         }
     }
 }
@@ -269,6 +272,7 @@ impl Session {
         } else {
             p.split.retain(|t| p.tabs.iter().any(|x| x.id == *t));
             p.split.push(tab);
+            p.split_sizes.clear();
         }
         if let Some(t) = p.tabs.iter_mut().find(|t| t.id == tab) {
             t.asleep = false;
@@ -286,12 +290,23 @@ impl Session {
             }
         }
         p.split.retain(|t| *t != tab);
+        p.split_sizes.clear();
     }
 
     /// Back to one tab.
     pub fn split_clear(&mut self, pad: PadId) {
         if let Some(p) = self.pad_mut(pad) {
             p.split.clear();
+            p.split_sizes.clear();
+        }
+    }
+
+    /// Divider drag: one share per pane, each at least 10%; anything else is ignored.
+    pub fn set_split_sizes(&mut self, pad: PadId, sizes: Vec<f64>) {
+        let Some(p) = self.pad_mut(pad) else { return };
+        let sum: f64 = sizes.iter().sum();
+        if sizes.len() == p.panes().len() && sizes.len() > 1 && sizes.iter().all(|s| s.is_finite() && *s >= 0.1) && (sum - 1.0).abs() < 0.01 {
+            p.split_sizes = sizes;
         }
     }
 
@@ -653,6 +668,16 @@ mod comms_tests {
         s.set_tab_url(t0, "");
         s.set_tab_url(t0, "about:blank");
         assert_eq!(s.pads[0].tabs[0].url, COMMS_APPS[0], "a failed load keeps the tab's address");
+        let first = s.pads[1].tabs[0].id;
+        s.new_tab(other, "https://example.org/");
+        s.split_add(other, first);
+        assert_eq!(s.pads[1].panes().len(), 2);
+        s.set_split_sizes(other, vec![0.7, 0.3]);
+        assert_eq!(s.pads[1].split_sizes, vec![0.7, 0.3]);
+        s.set_split_sizes(other, vec![0.95, 0.05]);
+        assert_eq!(s.pads[1].split_sizes, vec![0.7, 0.3], "a pane can't be dragged below 10%");
+        s.split_clear(other);
+        assert!(s.pads[1].split_sizes.is_empty());
         let a = s.add_account(cid, "https://web.whatsapp.com/").unwrap();
         let c = &s.pads[0];
         assert_eq!(c.tabs[1].id, a, "next to the first WhatsApp");
