@@ -10,6 +10,8 @@ pub enum Command {
     AddPad { url: String },
     RemovePad { pad: PadId },
     RenamePad { pad: PadId, name: String },
+    /// Blank: back to the app's own name.
+    RenameTab { tab: TabId, name: String },
     MovePad { pad: PadId, to: usize },
     MoveTab { pad: PadId, tab: TabId, onto: TabId },
     DownloadPause { id: DownloadId },
@@ -152,7 +154,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "notifications": p.notifications,
                 // The pad shows its last opened tab's site, falling back to its home site.
                 "favicon": p.selected_tab.and_then(|id| p.tabs.iter().find(|t| t.id == id)).and_then(|t| icon(&t.url)).or_else(|| host.map(|h| format!("https://{h}/favicon.ico"))),
-                "tabs": p.tabs.iter().enumerate().map(|(i, t)| json!({"account_no": account_no(i), "account": t.account.is_some(), "id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "attention": t.attention, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
+                "tabs": p.tabs.iter().enumerate().map(|(i, t)| json!({"account_no": account_no(i), "account": t.account.is_some(), "label": t.label, "id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "attention": t.attention, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
                 "comms": p.comms,
                 "panes": p.panes(),
                 "split_rows": p.split_rows,

@@ -248,6 +248,7 @@
 <div class="menu" id="tabmenu">
   <button id="addacct">Add another account</button>
   <button id="rmacct">Remove this account</button>
+  <input id="tabname" placeholder="Name this tab (e.g. Business)" spellcheck="false" aria-label="Tab name">
   <button id="closetab">Close tab</button>
   <button id="pintab">Pin tab</button>
   <button id="splittab">Open in split view</button>
@@ -448,11 +449,11 @@
     b.className = "tab" + (t.id === p.selected_tab ? " sel" : p.panes.includes(t.id) ? " pane" : "");
     b.title = t.url;
     const label = document.createElement("span");
-    label.textContent = t.title || t.url.replace(/^https?:\/\//, "");
+    label.textContent = t.label || t.title || t.url.replace(/^https?:\/\//, "");
     let fav = null;
     const g = glyph(t.url);
     if (g) fav = glyphEl(g, "fav glyph");
-    if (g) { if (t.account_no) { fav.classList.add("acct"); fav.dataset.n = t.account_no; b.title = appName(t); } }
+    if (g) { b.title = appName(t); if (t.account_no) { fav.classList.add("acct"); fav.dataset.n = t.account_no; } }
     else if (t.favicon) {
       fav = document.createElement("img");
       fav.className = "fav";
@@ -502,7 +503,7 @@
   // Comms dashboard: unread total, apps needing you first, caught-up apps as chips. Titles come from
   // pages, so they only ever go in through textContent.
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const appName = t => baseName(t) + (t.account_no ? " " + t.account_no : "");
+  const appName = t => t.label || baseName(t) + (t.account_no ? " " + t.account_no : "");
   // Messengers keep one fixed name each, whatever their page title says.
   const APP_NAMES = [[/(^|\.)whatsapp\.com$/, "WhatsApp"], [/(^|\.)messenger\.com$/, "Messenger"], [/(^|\.)telegram\.org$/, "Telegram"],
     [/(^|\.)instagram\.com$/, "Instagram"], [/(^|\.)teams\.(microsoft|live)\.com$/, "Teams"]];
@@ -586,6 +587,7 @@
   function renderTabMenu(p) {
     const t = menuTab;
     $("pintab").textContent = t.pinned ? "Unpin tab" : "Pin tab";
+    $("tabname").value = t.label || "";
     $("closetab").style.display = t.account ? "none" : "block"; // an account tab has its own Remove
     $("addacct").style.display = p.comms && glyph(t.url) ? "block" : "none";
     $("rmacct").style.display = p.comms && t.account ? "block" : "none";
@@ -603,6 +605,9 @@
     $("ungroup").style.display = t.group ? "block" : "none";
     $("newgroup").value = "";
   }
+  $("tabname").onkeydown = e => {
+    if (e.key === "Enter" && menuTab) { send({ cmd: "rename_tab", tab: menuTab.id, name: $("tabname").value }); closeMenus(); $("tabname").blur(); }
+  };
   $("closetab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "close_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
   $("home").onclick = () => send({ cmd: "home" });

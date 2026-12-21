@@ -130,6 +130,8 @@ pub struct Tab {
     pub attention: bool,
     /// A second (third...) messenger account in Comms: its own cookie store, so it signs in separately.
     pub account: Option<uuid::Uuid>,
+    /// The user's own name for the tab ("WhatsApp Business"), shown instead of the app's.
+    pub label: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -389,6 +391,14 @@ impl Session {
         self.pads.push(pad);
         self.selected_pad = Some(id);
         Some(id)
+    }
+
+    /// A blank name goes back to the app's own; long ones are cut to 40 characters.
+    pub fn rename_tab(&mut self, tab: TabId, name: &str) {
+        let name: String = name.trim().chars().take(40).collect();
+        if let Some(t) = self.tab_mut(tab) {
+            t.label = (!name.is_empty()).then_some(name);
+        }
     }
 
     /// Blank names are ignored; long ones are cut to 40 characters.
@@ -765,6 +775,11 @@ mod tests {
         assert_eq!(s.pads[0].name, "Work stuff");
         s.rename_pad(p, &"x".repeat(60));
         assert_eq!(s.pads[0].name.len(), 40);
+        let t = s.pads[0].tabs[0].id;
+        s.rename_tab(t, " Business ");
+        assert_eq!(s.pads[0].tabs[0].label.as_deref(), Some("Business"));
+        s.rename_tab(t, "");
+        assert_eq!(s.pads[0].tabs[0].label, None);
     }
 
     #[test]
