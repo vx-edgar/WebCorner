@@ -29,6 +29,7 @@ impl PadContexts {
         }
     }
 
+    /// `pad` is the storage id: the pad's, or a Comms account's own.
     fn builder(&mut self, pad: PadId, theme: Theme) -> WebViewBuilder<'_> {
         #[cfg(not(windows))]
         let _ = theme; // macOS pages follow the app appearance
@@ -52,7 +53,7 @@ impl PadContexts {
         }
     }
 
-    /// Delete a removed pad's cookies and site data. Call after its views are dropped.
+    /// Delete a removed pad's (or Comms account's) cookies and site data. Call after its views are dropped.
     pub fn remove(&mut self, pad: PadId) {
         #[cfg(target_os = "macos")]
         {
@@ -179,7 +180,7 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(pad.id, s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy) {
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }

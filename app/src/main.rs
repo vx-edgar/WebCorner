@@ -449,7 +449,17 @@ impl App {
                     s.new_tab(pad, &home);
                 }
             }
-            Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
+            Command::CloseTab { pad, tab } => {
+                let account = s.pads.iter().find(|p| p.id == pad).and_then(|p| p.tabs.iter().find(|t| t.id == tab)).and_then(|t| t.account);
+                s.close_tab(pad, tab);
+                if let Some(a) = account {
+                    self.sync_tabs(); // drops the view before its sign-in data goes
+                    self.pads.remove(a);
+                }
+            }
+            Command::AddAccount { pad, url } => {
+                s.add_account(pad, &url);
+            }
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
             Command::CommsHome { pad } => s.show_comms_home(pad),
             Command::SplitAdd { pad, tab } => {

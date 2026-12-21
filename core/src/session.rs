@@ -95,6 +95,8 @@ pub struct Tab {
     /// Sent a notification the user hasn't looked at yet. Not saved.
     #[serde(skip)]
     pub attention: bool,
+    /// A second (third...) messenger account in Comms: its own cookie store, so it signs in separately.
+    pub account: Option<uuid::Uuid>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -283,6 +285,22 @@ impl Session {
         };
         self.selected_pad.get_or_insert(pad.id);
         self.pads.insert(0, pad);
+    }
+
+    /// Another account of the same messenger in Comms: a pinned tab with its own storage, placed after
+    /// that app's other tabs and selected so the user can sign in.
+    pub fn add_account(&mut self, pad: PadId, url: &str) -> Option<TabId> {
+        let p = self.pad_mut(pad).filter(|p| p.comms)?;
+        let host = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string));
+        let h = host(url)?;
+        let url = COMMS_APPS.iter().copied().find(|a| host(a).as_ref() == Some(&h)).unwrap_or(url); // the app's start page, not a chat
+        let at = p.tabs.iter().rposition(|t| host(&t.url).as_ref() == Some(&h)).map_or(p.tabs.len(), |i| i + 1);
+        let tab = Tab { pinned: true, account: Some(uuid::Uuid::new_v4()), ..new_tab_at(url.to_string()) };
+        let id = tab.id;
+        p.tabs.insert(at, tab);
+        p.selected_tab = Some(id);
+        self.home = false;
+        Some(id)
     }
 
     /// Comms' dashboard: no tab selected.
@@ -595,6 +613,12 @@ mod comms_tests {
         s.show_comms_home(other);
         assert!(s.pads[1].selected_tab.is_some(), "only Comms has a dashboard");
         let id = cid;
+        let a = s.add_account(cid, "https://web.whatsapp.com/").unwrap();
+        let c = &s.pads[0];
+        assert_eq!(c.tabs[1].id, a, "next to the first WhatsApp");
+        assert!(c.tabs[1].pinned && c.tabs[1].account.is_some() && c.tabs[0].account.is_none());
+        assert_eq!(c.selected_tab, Some(a));
+        assert_eq!(s.add_account(other, "https://web.whatsapp.com/"), None, "only in Comms");
         s.remove_pad(id);
         assert!(s.pads.iter().any(|p| p.id == id));
         s.move_pad(other, 0);

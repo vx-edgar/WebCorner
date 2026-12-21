@@ -48,6 +48,8 @@ pub enum Command {
     SetEdge { edge: Edge },
     SetMaterial { material: Material },
     SetTheme { theme: Theme },
+    /// Another account of the messenger at `url`, in the Comms pad.
+    AddAccount { pad: PadId, url: String },
     SetVerticalTabs { on: bool },
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
@@ -116,6 +118,13 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 let u = url::Url::parse(url).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
                 Some(format!("https://{}/favicon.ico", u.host_str()?))
             };
+            let host_of = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string));
+            // "WhatsApp 2": numbered only when an app has more than one account tab.
+            let account_no = |i: usize| {
+                let h = host_of(&p.tabs[i].url);
+                let same = |t: &&crate::session::Tab| host_of(&t.url) == h;
+                (p.comms && p.tabs.iter().filter(same).count() > 1).then(|| p.tabs[..i].iter().filter(same).count() + 1)
+            };
             json!({
                 "id": p.id,
                 "name": p.name,
@@ -124,7 +133,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "notifications": p.notifications,
                 // The pad shows its last opened tab's site, falling back to its home site.
                 "favicon": p.selected_tab.and_then(|id| p.tabs.iter().find(|t| t.id == id)).and_then(|t| icon(&t.url)).or_else(|| host.map(|h| format!("https://{h}/favicon.ico"))),
-                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "attention": t.attention, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
+                "tabs": p.tabs.iter().enumerate().map(|(i, t)| json!({"account_no": account_no(i), "account": t.account.is_some(), "id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "attention": t.attention, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
                 "comms": p.comms,
                 "panes": p.panes(),
                 "split_rows": p.split_rows,
@@ -152,6 +161,13 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
         assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
         assert_eq!(v["theme"], "system");
+        let mut s = Session::default();
+        s.ensure_comms();
+        let c = s.pads[0].id;
+        s.add_account(c, "https://web.whatsapp.com/");
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, Material::Auto)).unwrap();
+        let tabs = &v["pads"][0]["tabs"];
+        assert_eq!((tabs[0]["account_no"].clone(), tabs[1]["account_no"].clone(), tabs[2]["account_no"].clone()), (1.into(), 2.into(), serde_json::Value::Null));
         assert_eq!(parse(r#"{"cmd":"set_theme","theme":"light"}"#), Some(Command::SetTheme { theme: crate::session::Theme::Light }));
     }
     #[test] fn parses_navigate() {
