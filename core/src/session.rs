@@ -98,7 +98,7 @@ pub fn normalize_url(input: &str) -> Option<String> {
     }
     let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
     let u = url::Url::parse(&with_scheme).ok()?;
-    if !matches!(u.scheme(), "http" | "https") || u.host_str().map_or(true, str::is_empty) {
+    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none_or(str::is_empty) {
         return None;
     }
     Some(u.to_string())

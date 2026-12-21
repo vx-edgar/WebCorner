@@ -1,0 +1,19 @@
+[package]
+name = "drift"
+version = "0.1.0"
+edition = "2021"
+description = "An edge-reveal browser"
+
+[[bin]]
+name = "drift"
+path = "src/main.rs"
+
+[dependencies]
+drift-core = { path = "../core" }
+tao = "0.38"
+wry = "0.58"
+directories = "6"
+notify-rust = "4"
+serde_json = "1"
+uuid = "1"
+window-vibrancy = "0.8"

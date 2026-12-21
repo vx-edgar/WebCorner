@@ -1,0 +1,346 @@
+//! Drift: a browser panel that hides off a screen edge and slides in when the pointer touches it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod material;
+mod platform;
+
+use drift_core::commands::{self, Command};
+use drift_core::layout::{layout, Rect};
+use drift_core::reveal::{panel_x, Inputs, Phase, Reveal};
+use drift_core::session::{self, Session, TabId, PadId};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use tao::dpi::{PhysicalPosition, PhysicalSize};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::window::{Window, WindowBuilder, WindowId};
+use wry::{WebView, WebViewBuilder};
+
+#[allow(dead_code)] // variants are sent by content views (tabs.rs)
+#[derive(Debug)]
+pub enum UserEvent {
+    Ipc(String),
+    PageEditing(bool),
+    TabUrl(TabId, String),
+    TabTitle(TabId, String),
+    NewTab(PadId, String),
+}
+
+const SAVE_DELAY: Duration = Duration::from_millis(500);
+
+pub struct App {
+    window: Window,
+    chrome: WebView,
+    session: Session,
+    session_path: PathBuf,
+    reveal: Reveal,
+    stay: bool,
+    editing: bool,
+    /// Which of our windows has focus, if any.
+    focused: Option<WindowId>,
+    monitor: Rect,
+    scale: f64,
+    start: Instant,
+    dirty_since: Option<Instant>,
+    last_phase: Phase,
+}
+
+fn data_dir() -> PathBuf {
+    directories::ProjectDirs::from("app", "drift", "Drift")
+        .map(|d| d.data_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn monitor_rect(m: &tao::monitor::MonitorHandle) -> Rect {
+    let (p, s) = (m.position(), m.size());
+    Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }
+}
+
+/// The monitor under the pointer, else the primary one.
+fn pick_monitor(target: &EventLoopWindowTarget<UserEvent>) -> (Rect, f64) {
+    let pointer = target.cursor_position().ok();
+    let under = pointer.and_then(|p| target.available_monitors().find(|m| monitor_rect(m).contains(p.x, p.y)));
+    match under.or_else(|| target.primary_monitor()) {
+        Some(m) => (monitor_rect(&m), m.scale_factor()),
+        None => (Rect { x: 0, y: 0, w: 1440, h: 900 }, 1.0),
+    }
+}
+
+impl App {
+    fn now_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    fn width_px(&self) -> i32 {
+        (self.session.settings.panel_width as f64 * self.scale).round() as i32
+    }
+
+    /// The panel's rect on screen when fully shown.
+    fn panel_rect(&self) -> Rect {
+        let w = self.width_px();
+        Rect { x: panel_x(self.session.settings.edge, self.monitor, w, 1.0), y: self.monitor.y, w, h: self.monitor.h }
+    }
+
+    fn refresh_ui(&self) {
+        let js = format!("render({})", commands::ui_state_json(&self.session, self.stay));
+        let _ = self.chrome.evaluate_script(&js);
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty_since = Some(Instant::now());
+    }
+
+    fn save_now(&mut self) {
+        if let Err(e) = session::save(&self.session_path, &self.session) {
+            eprintln!("drift: could not save session: {e}");
+        }
+        self.dirty_since = None;
+    }
+
+    /// Size the window and its views to the monitor; position it for the current slide progress.
+    fn relayout(&mut self) {
+        let (w, h) = (self.width_px(), self.monitor.h);
+        self.window.set_inner_size(PhysicalSize::new(w as u32, h as u32));
+        let _ = self.chrome.set_bounds(wry::Rect {
+            position: PhysicalPosition::new(0, 0).into(),
+            size: PhysicalSize::new(w as u32, h as u32).into(),
+        });
+        self.place();
+    }
+
+    fn place(&self) {
+        let p = self.reveal.progress(self.now_ms());
+        let x = panel_x(self.session.settings.edge, self.monitor, self.width_px(), p);
+        self.window.set_outer_position(PhysicalPosition::new(x, self.monitor.y));
+    }
+
+    /// Content area in window pixels (used by tabs).
+    #[allow(dead_code)]
+    fn content_rect(&self) -> Rect {
+        layout(self.session.settings.edge, self.width_px(), self.monitor.h).content
+    }
+
+    fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
+        let s = &mut self.session;
+        match c {
+            Command::AddPad { url } => {
+                s.add_pad(&url);
+            }
+            Command::RemovePad { pad } => s.remove_pad(pad),
+            Command::MovePad { pad, to } => s.move_pad(pad, to),
+            Command::SelectPad { pad } => s.select_pad(pad),
+            Command::NewTab { pad } => {
+                if let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| p.home_url.clone()) {
+                    s.new_tab(pad, &home);
+                }
+            }
+            Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
+            Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
+            Command::SetShields { pad, on } => s.set_shields(pad, on),
+            Command::SetNotifications { pad, on } => s.set_notifications(pad, on),
+            Command::SetEdge { edge } => {
+                s.settings.edge = edge;
+                self.relayout();
+            }
+            Command::SetMaterial { material } => {
+                s.settings.material = material;
+                material::apply(&self.window, material);
+            }
+            Command::ToggleStay => self.stay = !self.stay,
+            Command::Tuck => {
+                let now = self.now_ms();
+                self.reveal.tuck(now);
+            }
+            Command::Back | Command::Forward | Command::Reload => {} // content views arrive in tabs.rs
+            Command::Quit => {
+                self.save_now();
+                *flow = ControlFlow::Exit;
+                return;
+            }
+        }
+        let _ = target;
+        self.refresh_ui();
+        self.mark_dirty();
+    }
+
+    fn on_user_event(&mut self, e: UserEvent, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
+        match e {
+            UserEvent::Ipc(body) => {
+                if let Some(c) = commands::parse(&body) {
+                    self.apply(c, target, flow);
+                } else if let Some(b) = editing_message(&body) {
+                    self.editing = b;
+                }
+            }
+            UserEvent::PageEditing(b) => self.editing = b,
+            UserEvent::TabUrl(tab, url) => {
+                self.session.set_tab_url(tab, &url);
+                self.refresh_ui();
+                self.mark_dirty();
+            }
+            UserEvent::TabTitle(tab, title) => {
+                self.session.set_tab_title(tab, &title);
+                self.refresh_ui();
+                self.mark_dirty();
+            }
+            UserEvent::NewTab(pad, url) => {
+                self.session.new_tab(pad, &url);
+                self.refresh_ui();
+                self.mark_dirty();
+            }
+        }
+    }
+
+    /// One step of the reveal animation. Returns how long to wait before the next one.
+    fn tick(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Duration {
+        let now = self.now_ms();
+        let pointer = target.cursor_position().map(|p| (p.x, p.y)).unwrap_or((-1e9, -1e9));
+        let inputs = Inputs {
+            now_ms: now,
+            pointer,
+            monitor: self.monitor,
+            panel: self.panel_rect(),
+            editing: self.editing,
+            popup_open: false,
+            pinned: self.stay,
+            app_focused: self.focused.is_some(),
+        };
+        self.reveal.tick(self.session.settings.edge, &inputs);
+
+        let phase = self.reveal.phase;
+        if phase != self.last_phase {
+            match phase {
+                Phase::Showing { .. } if matches!(self.last_phase, Phase::Hidden) => {
+                    self.window.set_visible(true);
+                }
+                Phase::Hidden => {
+                    let had_focus = self.focused.is_some();
+                    self.window.set_visible(false);
+                    platform::give_back_focus(target, had_focus);
+                }
+                _ => {}
+            }
+            self.last_phase = phase;
+        }
+        if !matches!(phase, Phase::Hidden) {
+            self.place();
+        }
+        if self.reveal.wants_focus() {
+            self.window.set_focus();
+            // Assume we got it; a Focused(false) from the OS corrects this.
+            self.focused = Some(self.window.id());
+            let _ = self.chrome.focus();
+        }
+
+        if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
+            self.save_now();
+        }
+        match phase {
+            Phase::Showing { .. } | Phase::Hiding { .. } => Duration::from_millis(16),
+            _ => Duration::from_millis(30),
+        }
+    }
+}
+
+/// `{"editing":true}` from chrome.html or editing.js.
+fn editing_message(body: &str) -> Option<bool> {
+    serde_json::from_str::<serde_json::Value>(body).ok()?.get("editing")?.as_bool()
+}
+
+fn main() -> wry::Result<()> {
+    let session_path = data_dir().join("session.json");
+    let session = session::load(&session_path);
+
+    #[allow(unused_mut)]
+    let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    platform::configure_event_loop(&mut event_loop);
+    let proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
+
+    let (monitor, scale) = pick_monitor(&event_loop);
+    let width = (session.settings.panel_width as f64 * scale).round() as i32;
+    let builder = WindowBuilder::new()
+        .with_title("Drift")
+        .with_decorations(false)
+        .with_always_on_top(true)
+        .with_resizable(false)
+        .with_transparent(true)
+        .with_visible(false)
+        .with_visible_on_all_workspaces(true)
+        .with_inner_size(PhysicalSize::new(width as u32, monitor.h as u32))
+        .with_position(PhysicalPosition::new(panel_x(session.settings.edge, monitor, width, 0.0), monitor.y));
+    let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
+    material::apply(&window, session.settings.material);
+
+    let ipc_proxy = proxy.clone();
+    let chrome = WebViewBuilder::new()
+        .with_html(include_str!("../assets/chrome.html"))
+        .with_transparent(true)
+        .with_bounds(wry::Rect {
+            position: PhysicalPosition::new(0, 0).into(),
+            size: PhysicalSize::new(width as u32, monitor.h as u32).into(),
+        })
+        .with_ipc_handler(move |req| {
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
+        })
+        .build_as_child(&window)?;
+
+    if std::env::args().any(|a| a == "--test-notify") {
+        let r = notify_rust::Notification::new()
+            .appname("Drift")
+            .summary("Drift")
+            .body("Notifications work.")
+            .show();
+        eprintln!("drift: test notification: {:?}", r.map(|_| ()));
+    }
+
+    let mut app = App {
+        window,
+        chrome,
+        session,
+        session_path,
+        reveal: Reveal::new(),
+        stay: false,
+        editing: false,
+        focused: None,
+        monitor,
+        scale,
+        start: Instant::now(),
+        dirty_since: None,
+        last_phase: Phase::Hidden,
+    };
+    app.refresh_ui();
+
+    event_loop.run(move |event, target, flow| match event {
+        Event::NewEvents(StartCause::Init) => {
+            *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30));
+        }
+        Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+            let wait = app.tick(target);
+            if *flow != ControlFlow::Exit {
+                *flow = ControlFlow::WaitUntil(Instant::now() + wait);
+            }
+        }
+        Event::UserEvent(e) => app.on_user_event(e, target, flow),
+        Event::WindowEvent { window_id, event, .. } => match event {
+            WindowEvent::Focused(true) => app.focused = Some(window_id),
+            WindowEvent::Focused(false) => {
+                if app.focused == Some(window_id) {
+                    app.focused = None;
+                }
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                let (m, s) = pick_monitor(target);
+                app.monitor = m;
+                app.scale = s;
+                app.relayout();
+            }
+            WindowEvent::CloseRequested if window_id == app.window.id() => {
+                app.save_now();
+                *flow = ControlFlow::Exit;
+            }
+            _ => {}
+        },
+        Event::LoopDestroyed => app.save_now(),
+        _ => {}
+    });
+}
