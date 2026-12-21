@@ -200,21 +200,24 @@ fn build_view(
     let mut builder = builder;
     if shields {
         builder = builder.with_initialization_script(include_str!("../assets/fingerprint.js"));
-        // macOS upgrades every load with a WebKit rule list instead (this handler also sees iframes there).
-        #[cfg(not(target_os = "macos"))]
-        {
-            let p_nav = proxy.clone();
-            let guard = std::cell::RefCell::new(drift_core::shields::UpgradeGuard::default());
-            builder = builder.with_navigation_handler(move |url| match guard.borrow_mut().decide(&url) {
-                // shortcut: no fallback to http if https fails; user turns shields off for that pad.
-                Some(u) => {
-                    let _ = p_nav.send_event(UserEvent::LoadUrl(tab, u));
-                    false
-                }
-                None => true,
-            });
-        }
     }
+    // macOS upgrades every load to https with a WebKit rule list instead (this handler also sees iframes there).
+    #[cfg(not(target_os = "macos"))]
+    let guard = shields.then(|| std::cell::RefCell::new(drift_core::shields::UpgradeGuard::default()));
+    let p_nav = proxy.clone();
+    builder = builder.with_navigation_handler(move |url| {
+        if url.starts_with("magnet:") {
+            let _ = p_nav.send_event(UserEvent::DownloadStart { tab, url, name: String::new() });
+            return false;
+        }
+        // shortcut: no fallback to http if https fails; user turns shields off for that pad.
+        #[cfg(not(target_os = "macos"))]
+        if let Some(u) = guard.as_ref().and_then(|g| g.borrow_mut().decide(&url)) {
+            let _ = p_nav.send_event(UserEvent::LoadUrl(tab, u));
+            return false;
+        }
+        true
+    });
     let view = builder
         .with_url(url)
         .with_bounds(crate::units::bounds(content))

@@ -6,6 +6,7 @@ mod material;
 mod notify;
 mod platform;
 mod tabs;
+mod torrents;
 mod units;
 mod widget;
 
@@ -75,6 +76,7 @@ pub struct App {
     proxy: EventLoopProxy<UserEvent>,
     last_monitor_check: Instant,
     downloads: downloads::Downloads,
+    torrents: torrents::Torrents,
     last_downloads_ui: Instant,
     mods: tao::keyboard::ModifiersState,
     /// The address box dropped below a tab, while it's open.
@@ -126,14 +128,16 @@ impl App {
     }
 
     fn refresh_downloads(&mut self) {
-        let json = self.downloads.ui_json();
+        let mut rows: Vec<serde_json::Value> = serde_json::from_str(&self.downloads.ui_json()).unwrap_or_default();
+        rows.extend(self.torrents.rows());
+        let json = serde_json::Value::Array(rows).to_string();
         let _ = self.chrome.evaluate_script(&format!("renderDownloads({json})"));
         self.widget_json = Some(json);
         self.last_downloads_ui = Instant::now();
     }
 
     fn sync_widget(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let n = self.downloads.active();
+        let n = self.downloads.active() + self.torrents.active();
         if n == 0 {
             self.widget = None;
             self.widget_closed = false; // the next download shows it again
@@ -200,6 +204,21 @@ impl App {
         self.session.settings.download_dir = path.parent().map(PathBuf::from);
         self.mark_dirty();
         Some(path)
+    }
+
+    /// A magnet link or .torrent: pick a folder (starting at the last one used), then hand it to the torrent engine.
+    fn add_torrent(&mut self, url: &str) {
+        let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from));
+        let mut dialog = rfd::FileDialog::new().set_title("Save torrent to folder");
+        if let Some(d) = dir {
+            dialog = dialog.set_directory(d);
+        }
+        let Some(folder) = dialog.pick_folder() else { return };
+        self.torrents.add(url, &folder);
+        self.session.settings.download_dir = Some(folder);
+        self.mark_dirty();
+        self.refresh_downloads();
+        let _ = self.chrome.evaluate_script("showDownloads()");
     }
 
     /// The bar's save button on a PDF tab: a copy of a cached PDF, or a fresh download of a web one.
@@ -301,7 +320,16 @@ impl App {
                 return;
             }
             Command::DownloadPause { id } | Command::DownloadResume { id } | Command::DownloadRemove { id } | Command::DownloadOpen { id } | Command::DownloadShow { id } => {
+                let t = torrents::Torrents::owns(id);
                 match c {
+                    Command::DownloadPause { .. } if t => self.torrents.pause(id),
+                    Command::DownloadResume { .. } if t => self.torrents.resume(id),
+                    Command::DownloadRemove { .. } if t => self.torrents.remove(id),
+                    _ if t => {
+                        if let Some(p) = self.torrents.path(id) {
+                            downloads::open(&p, matches!(c, Command::DownloadShow { .. }));
+                        }
+                    }
                     Command::DownloadPause { .. } => self.downloads.pause(id),
                     Command::DownloadResume { .. } => self.downloads.resume(id),
                     Command::DownloadRemove { .. } => self.downloads.remove(id),
@@ -483,6 +511,7 @@ impl App {
                     let _ = v.load_url(&url);
                 }
             }
+            UserEvent::DownloadStart { url, name, .. } if torrents::is_torrent(&url, &name) => self.add_torrent(&url),
             UserEvent::DownloadStart { tab, url, name } => {
                 if tabs::is_pdf(std::path::Path::new(&name)) {
                     // PDF links are for reading: fetch to a cache, open in a tab; the bar's save button keeps a copy.
@@ -539,6 +568,7 @@ impl App {
                 self.session.set_tab_title(tab, &title);
                 self.refresh_ui(); // not saved on its own: some pages tick their title every second
             }
+            UserEvent::NewTab(_, url) if url.starts_with("magnet:") => self.add_torrent(&url),
             UserEvent::NewTab(pad, url) => {
                 self.session.new_tab(pad, &url);
                 self.sync_tabs();
@@ -632,7 +662,7 @@ impl App {
             self.last_monitor_check = Instant::now();
             self.check_monitors(target);
         }
-        if self.downloads.running() && self.last_downloads_ui.elapsed() >= Duration::from_millis(500) {
+        if (self.downloads.running() || self.torrents.active() > 0) && self.last_downloads_ui.elapsed() >= Duration::from_millis(500) {
             self.refresh_downloads();
             if self.last_monitor_check.elapsed() < Duration::from_millis(40) {
                 self.downloads.save(); // about once a second: progress survives a crash
@@ -770,6 +800,7 @@ fn main() -> wry::Result<()> {
         last_monitor_check: Instant::now(),
         zoom: Default::default(),
         downloads: downloads::Downloads::load(data.join("downloads.json"), proxy_dl),
+        torrents: torrents::Torrents::load(data.join("torrents")),
         last_downloads_ui: Instant::now(),
         mods: Default::default(),
         addr_view: None,

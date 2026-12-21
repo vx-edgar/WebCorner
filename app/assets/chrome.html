@@ -366,7 +366,7 @@
       const info = document.createElement("div");
       info.className = "info";
       const of = d.total ? `${size(d.received)} of ${size(d.total)}` : size(d.received);
-      info.textContent = d.status === "running" ? `${of} · ${size(d.speed)}/s · ${d.conns} connection${d.conns === 1 ? "" : "s"}`
+      info.textContent = d.status === "running" ? `${of} · ${size(d.speed)}/s · ${d.conns} ${d.peers ? "peer" : "connection"}${d.conns === 1 ? "" : "s"}`
         : d.status === "paused" ? `Paused · ${of}` : d.status === "failed" ? `Failed: ${d.error || "error"}` : size(d.total || d.received);
       const acts = document.createElement("div");
       acts.className = "acts";

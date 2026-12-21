@@ -19,6 +19,12 @@ uuid = "1"
 window-vibrancy = "0.8"
 rfd = "0.18"
 url = "2"
+# Torrents. Default TLS off so it uses the OS's TLS (native-tls), not aws-lc, like drift-core's ureq.
+librqbit = { version = "9.1", default-features = false }
+librqbit-core = { version = "9.1", default-features = false, features = ["sha1-crypto-hash"] }
+librqbit-sha1-wrapper = { version = "9.1", default-features = false, features = ["sha1-crypto-hash"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
