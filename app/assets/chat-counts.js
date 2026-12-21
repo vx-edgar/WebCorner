@@ -14,7 +14,8 @@
       const c = { personal: 0, groups: 0, communities: 0, archived: 0 };
       for (const row of list.querySelectorAll('[role="listitem"], [role="row"]')) {
         const badge = row.querySelector('[aria-label*="unread" i]');
-        const unread = badge ? num(badge.getAttribute("aria-label")) || num(badge.textContent) : 0;
+        // A chat marked unread by hand has the badge but no number: count it as one.
+        const unread = badge ? num(badge.getAttribute("aria-label")) || num(badge.textContent) || 1 : 0;
         if (!unread) continue;
         const preview = (row.querySelector('span[dir="ltr"], span[dir="auto"]:last-of-type') || {}).textContent || "";
         if (/community/.test(icons(row))) c.communities += unread;

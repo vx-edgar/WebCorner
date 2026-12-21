@@ -435,7 +435,18 @@
   // Unread chats by kind for WhatsApp and Messenger tabs, from the app (numbers only).
   const COUNTS = {};
   const KINDS = [["personal", "Personal"], ["groups", "Groups"], ["communities", "Communities"], ["archived", "Archived"]];
-  window.setCounts = (tab, c) => { COUNTS[tab] = c; const p = cur(); if (p && p.comms && !p.selected_tab && !S.home) renderDashboard(p); };
+  window.setCounts = (tab, c) => { COUNTS[tab] = c; if (S) render(S); };
+  // A chat marked unread by hand isn't in the app's title count, but the chat list shows it.
+  function mergeCounts(state) {
+    for (const p of state.pads) {
+      for (const t of p.tabs) {
+        if (t.title_unread === undefined) t.title_unread = t.unread || 0;
+        const c = COUNTS[t.id];
+        t.unread = Math.max(t.title_unread, c ? (c.personal || 0) + (c.groups || 0) + (c.communities || 0) : 0);
+      }
+      if (p.comms) p.unread = p.tabs.reduce((n, t) => n + t.unread, 0);
+    }
+  }
   function breakdown(t) {
     const c = COUNTS[t.id];
     const parts = c ? KINDS.filter(([k]) => c[k]).map(([k, n]) => `${n} ${c[k]}`) : [];
@@ -595,6 +606,7 @@
   $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
 
   window.render = state => {
+    mergeCounts(state);
     S = state;
     document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "");
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
