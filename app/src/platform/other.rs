@@ -22,3 +22,5 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
 }
 pub fn set_open_at_login(_on: bool) {}
 pub fn set_opacity(_window: &tao::window::Window, _alpha: f64) {}
+pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
+pub fn round_corners(_window: &tao::window::Window, _radius: f64) {}

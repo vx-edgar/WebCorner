@@ -28,6 +28,12 @@ pub enum Command {
     /// Ctrl+1..9 / Alt+1..9, like Chrome: 1-8 pick that one, 9 the last.
     SelectTabIndex { n: usize },
     SelectPadIndex { n: usize },
+    /// Ctrl+T / Ctrl+W: in the current pad.
+    NewActiveTab,
+    CloseActiveTab,
+    /// Ctrl+H: unload the current tab.
+    HibernateActiveTab,
+    HibernateTab { pad: PadId, tab: TabId },
     SetShields { pad: PadId, on: bool },
     SetNotifications { pad: PadId, on: bool },
     ToggleStay,
@@ -35,6 +41,7 @@ pub enum Command {
     SetEdge { edge: Edge },
     SetMaterial { material: Material },
     SetVerticalTabs { on: bool },
+    SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
     SetOpacity { percent: u8 },
     PinTab { pad: PadId, tab: TabId, on: bool },
@@ -58,6 +65,23 @@ pub fn zoom_step(cur: f64, dir: i32) -> f64 {
     }
 }
 
+/// The command for a keyboard shortcut, as IPC JSON: Ctrl+1..9 tab, Alt+1..9 pad, Ctrl+T new tab,
+/// Ctrl+W close tab. `key` is the key's letter or digit ('T', '3'); `ctrl` means Cmd too on macOS.
+pub fn shortcut(key: char, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
+    if shift {
+        return None;
+    }
+    let cmd = match (key.to_ascii_uppercase(), ctrl, alt) {
+        (d @ '1'..='9', true, false) => json!({"cmd": "select_tab_index", "n": d as usize - '0' as usize}),
+        (d @ '1'..='9', false, true) => json!({"cmd": "select_pad_index", "n": d as usize - '0' as usize}),
+        ('T', true, false) => json!({"cmd": "new_active_tab"}),
+        ('W', true, false) => json!({"cmd": "close_active_tab"}),
+        ('H', true, false) => json!({"cmd": "hibernate_active_tab"}),
+        _ => return None,
+    };
+    Some(cmd.to_string())
+}
+
 /// Chrome's number keys: 1..=8 the nth item, 9 the last.
 pub fn nth_index(n: usize, len: usize) -> Option<usize> {
     match n {
@@ -78,6 +102,10 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
         .iter()
         .map(|p| {
             let host = url::Url::parse(&p.home_url).ok().and_then(|u| u.host_str().map(str::to_string));
+            let icon = |url: &str| {
+                let u = url::Url::parse(url).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+                Some(format!("https://{}/favicon.ico", u.host_str()?))
+            };
             json!({
                 "id": p.id,
                 "name": p.name,
@@ -85,12 +113,12 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "shields": p.shields,
                 "notifications": p.notifications,
                 "favicon": host.map(|h| format!("https://{h}/favicon.ico")),
-                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group})).collect::<Vec<_>>(),
+                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "favicon": icon(&t.url)})).collect::<Vec<_>>(),
                 "selected_tab": p.selected_tab,
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity }).to_string()
 }
 
 #[cfg(test)]
@@ -129,6 +157,18 @@ mod tests {
         assert_eq!(zoom_step(0.25, -1), 0.25);
         assert_eq!(zoom_step(1.3, -1), 1.25);
         assert_eq!(zoom_step(2.5, 0), 1.0);
+    }
+    #[test] fn shortcuts() {
+        let c = |k, ctrl, alt, shift| shortcut(k, ctrl, alt, shift).and_then(|j| parse(&j));
+        assert_eq!(c('3', true, false, false), Some(Command::SelectTabIndex { n: 3 }));
+        assert_eq!(c('9', false, true, false), Some(Command::SelectPadIndex { n: 9 }));
+        assert_eq!(c('t', true, false, false), Some(Command::NewActiveTab));
+        assert_eq!(c('W', true, false, false), Some(Command::CloseActiveTab));
+        assert_eq!(c('h', true, false, false), Some(Command::HibernateActiveTab));
+        assert_eq!(c('3', true, true, false), None, "Ctrl+Alt is AltGr: types characters");
+        assert_eq!(c('3', false, false, true), None);
+        assert_eq!(c('3', false, false, false), None);
+        assert_eq!(c('0', true, false, false), None, "Ctrl+0 is zoom reset");
     }
     #[test] fn number_keys_like_chrome() {
         assert_eq!(nth_index(1, 3), Some(0));

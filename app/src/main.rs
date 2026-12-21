@@ -75,6 +75,9 @@ pub struct App {
     last_monitor_check: Instant,
     downloads: downloads::Downloads,
     last_downloads_ui: Instant,
+    mods: tao::keyboard::ModifiersState,
+    /// The address box dropped below a tab, while it's open.
+    addr_view: Option<WebView>,
     /// macOS page zoom per tab, for this run only.
     zoom: std::collections::HashMap<TabId, f64>,
 }
@@ -111,6 +114,45 @@ impl App {
         let js = format!("renderDownloads({})", self.downloads.ui_json());
         let _ = self.chrome.evaluate_script(&js);
         self.last_downloads_ui = Instant::now();
+    }
+
+    /// A fresh view each time, so it's created above the page views and floats over the page.
+    fn open_address(&mut self, tab: TabId, url: &str, x: f64, w: f64) {
+        self.addr_view = None;
+        let px = |v: f64| (v * self.scale).round() as i32;
+        let w = px(w.max(360.0)).min(self.win.0 - layout::GRIP * 2);
+        let x = px(x).clamp(layout::GRIP, (self.win.0 - w - layout::GRIP).max(layout::GRIP));
+        let r = Rect { x, y: px(layout::TABBAR_H as f64 + 2.0), w, h: px(34.0) };
+        // JSON is valid JS; "</" can't end the script early once escaped.
+        let js = |v: String| v.replace("</", "<\\/");
+        let html = include_str!("../assets/address.html")
+            .replace("__TAB__", &js(serde_json::to_string(&tab.to_string()).unwrap_or_default()))
+            .replace("__URL__", &js(serde_json::to_string(url).unwrap_or_default()));
+        let p = self.proxy.clone();
+        let built = WebViewBuilder::new()
+            .with_html(html)
+            .with_transparent(true)
+            .with_bounds(units::bounds(r))
+            .with_ipc_handler(move |req| {
+                let _ = p.send_event(UserEvent::Ipc(req.body().clone()));
+            })
+            .build_as_child(&self.window);
+        match built {
+            Ok(v) => {
+                let _ = v.focus();
+                self.addr_view = Some(v);
+            }
+            Err(e) => eprintln!("drift: address bar: {e}"),
+        }
+    }
+
+    fn close_address(&mut self) {
+        if self.addr_view.take().is_some() {
+            self.editing = false;
+            if let Some(v) = self.tabs.active(&self.session) {
+                let _ = v.focus();
+            }
+        }
     }
 
     /// The save dialog, starting in the folder used last time (else Downloads); remembers the choice.
@@ -203,11 +245,11 @@ impl App {
     /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
         let st = &self.session.settings;
-        layout(st.edge, self.win.0, self.win.1, st.vertical_tabs).content
+        layout(st.edge, self.win.0, self.win.1, layout::tab_column(st)).content
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
-        let by_key = matches!(c, Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. });
+        let by_key = matches!(c, Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. } | Command::CloseActiveTab | Command::HibernateActiveTab);
         let s = &mut self.session;
         match c {
             Command::AddPad { url } => {
@@ -252,12 +294,37 @@ impl App {
                 let (pad, tab) = (p.id, p.tabs[i].id);
                 s.select_tab(pad, tab);
             }
+            Command::NewActiveTab => {
+                let Some(p) = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id)) else { return };
+                let (pad, home) = (p.id, p.home_url.clone());
+                s.new_tab(pad, &home);
+                self.sync_tabs();
+                self.refresh_ui();
+                self.mark_dirty();
+                // Like Chrome: straight into the address bar.
+                let _ = self.chrome.focus();
+                let _ = self.chrome.evaluate_script("editActiveAddress()");
+                return;
+            }
+            Command::HibernateActiveTab => {
+                let Some((pad, tab)) = s.active_tab() else { return };
+                s.hibernate_tab(pad, tab);
+            }
+            Command::HibernateTab { pad, tab } => {
+                s.hibernate_tab(pad, tab);
+            }
+            Command::CloseActiveTab => {
+                let Some((pad, tab)) = s.active_tab() else { return };
+                s.close_tab(pad, tab);
+            }
             Command::SelectPadIndex { n } => {
                 let Some(i) = commands::nth_index(n, s.pads.len()) else { return };
                 let pad = s.pads[i].id;
                 s.select_pad(pad);
             }
             Command::Navigate { tab, url } => {
+                self.close_address();
+                let s = &mut self.session;
                 let Some(url) = session::address_to_url(&url) else { return };
                 s.set_tab_url(tab, &url);
                 if let Some(v) = self.tabs.get(tab) {
@@ -286,6 +353,7 @@ impl App {
                 s.settings.open_at_login = on;
                 platform::set_open_at_login(on);
             }
+            Command::SetTabsCollapsed { on } => s.settings.tabs_collapsed = on,
             Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
             Command::SetMaterial { material } => {
                 s.settings.material = material;
@@ -336,6 +404,10 @@ impl App {
                 if let Some(c) = commands::parse(&body) {
                     self.editing = false; // the click moved focus out of the page
                     self.apply(c, target, flow);
+                } else if let Some((tab, url, x, w)) = addr_message(&body) {
+                    self.open_address(tab, &url, x, w);
+                } else if body.contains("\"addr_close\"") {
+                    self.close_address();
                 } else if let Some(dir) = resize_message(&body) {
                     let _ = self.window.drag_resize_window(dir); // macOS: unsupported, its native borders resize
                 } else if let Some(b) = editing_message(&body) {
@@ -488,6 +560,7 @@ impl App {
                     self.window.set_visible(true);
                 }
                 Phase::Hidden => {
+                    self.addr_view = None;
                     let had_focus = self.focused.is_some();
                     self.editing = false;
                     self.window.set_visible(false);
@@ -537,6 +610,13 @@ impl App {
 /// `Report%20Q4.pdf` → `Report Q4.pdf`.
 fn percent_decode(s: &str) -> String {
     url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_else(|| s.to_string())
+}
+
+/// `{"addr":{"tab":..,"url":..,"x":..,"w":..}}` from chrome.html: open the address box under a tab.
+fn addr_message(body: &str) -> Option<(TabId, String, f64, f64)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let a = v.get("addr")?;
+    Some((a.get("tab")?.as_str()?.parse().ok()?, a.get("url")?.as_str()?.to_string(), a.get("x")?.as_f64()?, a.get("w")?.as_f64()?))
 }
 
 /// `{"resize":"nw"}` from chrome.html: a mouse-down on the panel's border.
@@ -597,13 +677,14 @@ fn main() -> wry::Result<()> {
         .with_position(units::pos(x, y));
     let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
     let applied = material::apply(&window, session.settings.material);
+    platform::round_corners(&window, material::RADIUS);
     let app_open_at_login = session.settings.open_at_login;
     platform::set_opacity(&window, session.settings.opacity.clamp(30, 100) as f64 / 100.0);
 
     let ipc_proxy = proxy.clone();
     let chrome = WebViewBuilder::new()
         .with_html(include_str!("../assets/chrome.html"))
-        .with_initialization_script(include_str!("../assets/keys.js"))
+        .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/keys.js") } else { "" })
         .with_drag_drop_handler(tabs::pdf_drop_handler(proxy.clone()))
         .with_transparent(true)
         .with_bounds(units::bounds(Rect { x: 0, y: 0, w: shown.w, h: shown.h }))
@@ -612,6 +693,7 @@ fn main() -> wry::Result<()> {
         })
         .build_as_child(&window)?;
 
+    platform::attach_keys(&chrome, &proxy);
     notify::init();
     if !cfg!(debug_assertions) {
         platform::set_open_at_login(app_open_at_login); // also re-points it if the app moved
@@ -647,6 +729,8 @@ fn main() -> wry::Result<()> {
         zoom: Default::default(),
         downloads: downloads::Downloads::load(data.join("downloads.json"), proxy_dl),
         last_downloads_ui: Instant::now(),
+        mods: Default::default(),
+        addr_view: None,
     };
     app.refresh_downloads();
     app.sync_tabs();
@@ -665,6 +749,16 @@ fn main() -> wry::Result<()> {
         Event::UserEvent(e) => app.on_user_event(e, target, flow),
         Event::WindowEvent { window_id, event, .. } => match event {
             WindowEvent::Focused(true) => app.focused = Some(window_id),
+            WindowEvent::ModifiersChanged(m) => app.mods = m,
+            // Focus on the window itself rather than a view (after one closes): shortcuts still work.
+            WindowEvent::KeyboardInput { event, .. } if event.state == tao::event::ElementState::Pressed && !event.repeat => {
+                let key = format!("{:?}", event.physical_key);
+                let key = key.strip_prefix("Digit").or_else(|| key.strip_prefix("Key")).and_then(|k| k.chars().next()).filter(|_| key.len() <= 6);
+                let m = app.mods;
+                if let Some(cmd) = key.and_then(|k| commands::shortcut(k, m.control_key() || m.super_key(), m.alt_key(), m.shift_key())) {
+                    app.on_user_event(UserEvent::Ipc(cmd), target, flow);
+                }
+            }
             WindowEvent::Focused(false) => {
                 if app.focused == Some(window_id) {
                     app.focused = None;

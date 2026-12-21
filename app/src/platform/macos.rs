@@ -197,3 +197,23 @@ pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
         ns.setAlphaValue(alpha);
     }
 }
+
+/// macOS gets the number-key shortcuts from keys.js in each page.
+pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
+
+/// Clip the whole panel, pages included, to rounded corners.
+pub fn round_corners(window: &tao::window::Window, radius: f64) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use tao::platform::macos::WindowExtMacOS;
+    let Some(view) = (unsafe { (window.ns_view() as *const AnyObject).as_ref() }) else { return };
+    unsafe {
+        let _: () = msg_send![view, setWantsLayer: true];
+        let layer: *mut AnyObject = msg_send![view, layer];
+        if let Some(layer) = layer.as_ref() {
+            let _: () = msg_send![layer, setCornerRadius: radius];
+            let _: () = msg_send![layer, setMasksToBounds: true];
+        }
+    }
+    window.set_has_shadow(true);
+}

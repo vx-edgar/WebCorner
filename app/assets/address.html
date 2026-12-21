@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
+  input { box-sizing:border-box; width:100%; height:100%; border-radius:9px; border:1px solid #3a3e46; background:#202227;
+    color:#d8dadf; font:13px -apple-system, "Segoe UI", system-ui, sans-serif; padding:0 12px; outline:none;
+    box-shadow:0 8px 24px #0008; }
+  input:focus { border-color:#6fb3a8; }
+</style></head>
+<body><input id="a" spellcheck="false" placeholder="Search or enter address">
+<script>
+  // Filled in by Drift: the tab being edited and its address.
+  const TAB = __TAB__, URL = __URL__;
+  const a = document.getElementById("a"), send = o => window.ipc.postMessage(JSON.stringify(o));
+  let done = false;
+  const close = () => { if (!done) { done = true; send({ addr_close: true }); } };
+  a.value = URL;
+  addEventListener("load", () => { a.focus(); a.select(); });
+  a.focus(); a.select();
+  a.addEventListener("focus", () => send({ editing: true }));
+  a.onkeydown = e => {
+    if (e.key === "Enter" && a.value.trim()) { done = true; send({ cmd: "navigate", tab: TAB, url: a.value }); }
+    else if (e.key === "Escape") close();
+  };
+  a.onblur = close;
+</script></body></html>

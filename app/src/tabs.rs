@@ -140,7 +140,8 @@ impl Tabs {
     /// Every pad's selected tab gets a live view (so pads keep running in the background);
     /// only the active one is visible; views of closed tabs are dropped.
     pub fn sync(&mut self, window: &Window, s: &Session, content: Rect, ctx: &mut PadContexts, proxy: &EventLoopProxy<UserEvent>) {
-        let open: std::collections::HashSet<TabId> = s.pads.iter().flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
+        // Closed and hibernated tabs lose their views (and the memory their pages held).
+        let open: std::collections::HashSet<TabId> = s.pads.iter().flat_map(|p| p.tabs.iter().filter(|t| !t.asleep).map(|t| t.id)).collect();
         self.views.retain(|id, _| open.contains(id));
 
         let active = s.active_tab().map(|(_, t)| t);
@@ -220,7 +221,7 @@ fn build_view(
         .with_visible(visible)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_initialization_script(include_str!("../assets/editing.js"))
-        .with_initialization_script(include_str!("../assets/keys.js"))
+        .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/keys.js") } else { "" })
         // Windows: WebView2's own Ctrl +/-/0, Ctrl+wheel and pinch zoom. macOS: zoom.js sends keys to us.
         .with_hotkeys_zoom(cfg!(windows))
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/zoom.js") } else { "" })
@@ -297,5 +298,6 @@ fn build_view(
         })
         .build_as_child(window)?;
     crate::platform::attach_shields(&view, shields);
+    crate::platform::attach_keys(&view, proxy);
     Ok(view)
 }

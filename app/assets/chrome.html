@@ -50,6 +50,7 @@
   #bar.editing #tabs { display:none; } #bar.editing #addr { display:block; }
   .tab.pinned { min-width:0; max-width:none; padding:0 9px; font-weight:600; }
   .tab.hid { display:none; }
+  .tab.asleep { opacity:.45; font-style:italic; }
   .tab.drop { box-shadow:inset 0 0 0 2px var(--dim); }
   .grp { display:flex; align-items:center; height:22px; padding:0 8px; border-radius:11px; color:#111; font-size:11px;
     font-weight:600; white-space:nowrap; flex:none; cursor:pointer; align-self:center; }
@@ -62,6 +63,18 @@
   body.vtabs #addr { display:block; }
   body.vtabs .tab { max-width:none; min-height:28px; }
   body.vtabs .grp { align-self:flex-start; margin-top:4px; }
+  .tab .fav { width:16px; height:16px; border-radius:3px; flex:none; margin-left:-4px; }
+  #fold { display:none; align-self:flex-end; color:var(--dim); width:26px; height:22px; border-radius:6px; justify-content:center; align-items:center; flex:none; }
+  #fold:hover { background:#2a2d33; color:var(--fg); }
+  body.vtabs #fold { display:flex; }
+  /* Collapsed: icons only. */
+  body.vtabs.tcol #tabs { width:44px; padding:6px 4px; align-items:center; }
+  body.vtabs.tcol #fold { align-self:center; }
+  body.vtabs.tcol .tab { min-width:0; width:34px; padding:0; justify-content:center; }
+  body.vtabs.tcol .tab span, body.vtabs.tcol .tab .x { display:none; }
+  body.vtabs.tcol .tab .fav { margin:0; }
+  body.vtabs.tcol .tab.nofav span { display:block; flex:none; text-align:center; }
+  body.vtabs.tcol .grp { width:30px; height:6px; padding:0; font-size:0; align-self:center; border-radius:3px; }
   .menu input[type=range] { background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
   #dlmenu { width:310px; max-height:70vh; overflow-y:auto; }
   .dl { padding:7px 8px; border-radius:6px; }
@@ -92,6 +105,7 @@
   <button class="icon" id="fwd" title="Forward"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
   <button class="icon" id="reload" title="Reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/></svg></button>
   <div id="tabs"></div>
+  <button id="fold" title="Collapse tabs to icons"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <input id="addr" spellcheck="false" placeholder="Search or enter address">
   <button class="icon" id="newtab" title="New tab"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
   <button class="icon" id="savepdf" title="Download this PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
@@ -119,6 +133,7 @@
 <div class="menu" id="padmenu"><button id="rmpad">Remove pad</button></div>
 <div class="menu" id="tabmenu">
   <button id="pintab">Pin tab</button>
+  <button id="sleeptab">Hibernate tab (Ctrl+H)</button>
   <hr><div class="lbl">Group</div>
   <div id="groups"></div>
   <input id="newgroup" placeholder="New group name" spellcheck="false">
@@ -131,6 +146,7 @@
   const send = o => window.ipc.postMessage(JSON.stringify(o));
   let S = { pads: [], selected_pad: null, stay: false, edge: "right" };
   const cur = () => S.pads.find(p => p.id === S.selected_pad);
+  const FOLD = $("fold"); // lives inside the tab list, which is rebuilt on every render
   const side = () => /left/.test(S.edge) ? "left" : "right";
 
   // Dragging the panel's border resizes it (the page view is inset so this margin stays ours).
@@ -201,15 +217,22 @@
   let menuPad = null;
   $("rmpad").onclick = () => { if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
 
-  // Clicking a tab turns the tab row into an address bar for it.
+  // Clicking a tab opens its address bar: a box dropped below the tab, floating over the page
+  // (a small view of its own, since the page view sits above this one). Vertical tabs use the top bar.
   let addrTab = null;
-  function showAddr(t) {
+  function showAddr(t, el) {
+    if (!S.vertical_tabs && el) {
+      const r = el.getBoundingClientRect();
+      window.ipc.postMessage(JSON.stringify({ addr: { tab: t.id, url: t.url, x: Math.round(r.left), w: Math.round(r.width) } }));
+      return;
+    }
     addrTab = t.id;
     $("bar").classList.add("editing");
     $("addr").value = t.url;
     $("addr").focus();
     $("addr").select();
   }
+  window.editActiveAddress = () => { const p = cur(), t = p && p.tabs.find(x => x.id === p.selected_tab); if (t) showAddr(t, document.querySelector("#tabs .tab.sel")); };
   function hideAddr() { addrTab = null; $("bar").classList.remove("editing"); render(S); }
   $("addr").onkeydown = e => {
     const p = cur();
@@ -247,11 +270,19 @@
     b.title = t.url;
     const label = document.createElement("span");
     label.textContent = t.title || t.url.replace(/^https?:\/\//, "");
+    let fav = null;
+    if (t.favicon) {
+      fav = document.createElement("img");
+      fav.className = "fav";
+      fav.src = t.favicon;
+      fav.onerror = () => { fav.remove(); b.classList.add("nofav"); if (S.tabs_collapsed) label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); };
+    } else b.classList.add("nofav");
+    if (S.vertical_tabs && S.tabs_collapsed) { b.title = (t.title || t.url); if (!fav) label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); }
     const x = document.createElement("button");
     x.className = "x";
     x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.onclick = e => { e.stopPropagation(); send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
-    b.onclick = () => { if (t.id !== p.selected_tab) send({ cmd: "select_tab", pad: p.id, tab: t.id }); showAddr(t); };
+    b.onclick = () => { if (t.id !== p.selected_tab) send({ cmd: "select_tab", pad: p.id, tab: t.id }); showAddr(t, b); };
     b.onauxclick = e => { if (e.button === 1 && !t.pinned) send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
     b.oncontextmenu = e => { e.preventDefault(); menuTab = t; openMenu($("tabmenu"), b); renderTabMenu(p); };
     b.draggable = true;
@@ -263,9 +294,10 @@
     if (t.pinned) {
       b.classList.add("pinned");
       label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
-      b.append(label);
-    } else b.append(label, x);
+      b.append(...(fav ? [fav] : []), label);
+    } else b.append(...(fav ? [fav] : []), label, x);
     if (t.group && collapsed.has(t.group) && t.id !== p.selected_tab) b.classList.add("hid");
+    if (t.asleep) { b.classList.add("asleep"); b.title = "Hibernated: click to wake. " + t.url; }
     return b;
   }
 
@@ -289,6 +321,7 @@
       prev = t.group;
       out.push(tabButton(p, t));
     }
+    out.unshift(FOLD);
     return out;
   }
 
@@ -307,6 +340,7 @@
     $("newgroup").value = "";
   }
   $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
+  $("sleeptab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "hibernate_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("ungroup").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: null }); closeMenus(); };
   $("newgroup").onkeydown = e => {
     const p = cur(), g = $("newgroup").value.trim();
@@ -348,11 +382,14 @@
   window.showDownloads = () => { if (!$("dlmenu").classList.contains("open")) openMenu($("dlmenu"), $("dl")); };
   $("dl").onclick = () => openMenu($("dlmenu"), $("dl"));
   $("savepdf").onclick = () => send({ cmd: "save_pdf" });
+  FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
 
   window.render = state => {
     S = state;
-    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "");
+    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "");
+    FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
+    FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     renderMaterials();
     document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
     const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };

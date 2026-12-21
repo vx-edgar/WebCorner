@@ -49,6 +49,8 @@ pub struct Settings {
     pub panel_width: u32,
     pub panel_height: u32,
     pub vertical_tabs: bool,
+    /// Vertical tab column folded to site icons.
+    pub tabs_collapsed: bool,
     pub open_at_login: bool,
     /// Where the last download was saved; the save dialog starts there.
     pub download_dir: Option<std::path::PathBuf>,
@@ -59,7 +61,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto }
     }
 }
 
@@ -73,6 +75,9 @@ pub struct Tab {
     pub pinned: bool,
     /// Tab group name; a group's tabs are kept next to each other.
     pub group: Option<String>,
+    /// Hibernated: its page is unloaded until it's picked again. Not saved: every tab starts unloaded.
+    #[serde(skip)]
+    pub asleep: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -246,10 +251,27 @@ impl Session {
 
     pub fn select_tab(&mut self, pad: PadId, tab: TabId) {
         if let Some(p) = self.pad_mut(pad) {
-            if p.tabs.iter().any(|t| t.id == tab) {
+            if let Some(t) = p.tabs.iter_mut().find(|t| t.id == tab) {
+                t.asleep = false;
                 p.selected_tab = Some(tab);
             }
         }
+    }
+
+    /// Unload a tab's page to free memory. The pad's current tab moves to a neighbour first;
+    /// a pad's only tab stays awake. Returns whether it went to sleep.
+    pub fn hibernate_tab(&mut self, pad: PadId, tab: TabId) -> bool {
+        let Some(p) = self.pad_mut(pad) else { return false };
+        let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return false };
+        if p.selected_tab == Some(tab) {
+            let others: Vec<usize> = (0..p.tabs.len()).filter(|&j| j != i).collect();
+            // Right neighbour, else left.
+            let Some(&j) = others.iter().find(|&&j| j > i).or(others.last()) else { return false };
+            p.tabs[j].asleep = false;
+            p.selected_tab = Some(p.tabs[j].id);
+        }
+        p.tabs[i].asleep = true;
+        true
     }
 
     /// Pinning moves the tab to the end of the pinned tabs and out of its group;
@@ -388,6 +410,23 @@ mod tests {
         assert_eq!(s.pads[0].selected_tab, Some(t));
         assert_eq!(s.new_pdf_tab(pad, &dir.join("run.exe")), None);
         assert_eq!(s.new_pdf_tab(pad, Path::new("relative.pdf")), None);
+    }
+
+    #[test]
+    fn hibernate_moves_off_the_tab_and_wakes_on_select() {
+        let mut s = Session::default();
+        let pad = s.add_pad("a.com").unwrap();
+        let a = s.pads[0].tabs[0].id;
+        assert!(!s.hibernate_tab(pad, a), "a pad's only tab stays awake");
+        let b = s.new_tab(pad, "b.com").unwrap();
+        assert!(s.hibernate_tab(pad, b));
+        assert_eq!(s.pads[0].selected_tab, Some(a), "moved to the neighbour");
+        assert!(s.pads[0].tabs[1].asleep);
+        s.select_tab(pad, b);
+        assert!(!s.pads[0].tabs[1].asleep);
+        assert!(s.hibernate_tab(pad, a) && s.pads[0].tabs[0].asleep && s.pads[0].selected_tab == Some(b));
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("asleep"), "not saved");
     }
 
     #[test]

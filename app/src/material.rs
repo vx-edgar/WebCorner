@@ -2,6 +2,9 @@
 use drift_core::session::Material;
 use tao::window::Window;
 
+/// Corner radius of the panel, in points, like Slidepad's.
+pub const RADIUS: f64 = 12.0;
+
 /// Clears whatever backdrop is on and applies `m`, falling back when the OS can't do it
 /// (Mica needs Windows 11, Liquid Glass macOS 26). Returns what was actually applied;
 /// `Plain` means the UI must paint an opaque background.
@@ -24,12 +27,12 @@ pub fn apply(window: &Window, m: Material) -> Material {
         let _ = clear_liquid_glass(window);
         let _ = clear_vibrancy(window);
         let frosted = || {
-            apply_vibrancy(window, NSVisualEffectMaterial::HudWindow, Some(NSVisualEffectState::Active), None)
+            apply_vibrancy(window, NSVisualEffectMaterial::HudWindow, Some(NSVisualEffectState::Active), Some(RADIUS))
                 .map_or(Material::Plain, |_| Material::Frosted)
         };
         match m {
             Material::Plain => Material::Plain,
-            Material::LiquidGlass => apply_liquid_glass(window, LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular))
+            Material::LiquidGlass => apply_liquid_glass(window, LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).radius(RADIUS))
                 .map_or_else(|_| frosted(), |_| Material::LiquidGlass),
             _ => frosted(),
         }

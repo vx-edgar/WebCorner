@@ -165,3 +165,45 @@ pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
         }
     }
 }
+
+/// Drift's shortcuts (Ctrl/Alt+1..9, Ctrl+T, Ctrl+W), caught by WebView2 before the page sees them: works
+/// while a page is loading, in the PDF viewer and on pages that swallow keys.
+pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
+    let p = proxy.clone();
+    let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+        unsafe { args.KeyEventKind(&mut kind)? };
+        if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+            return Ok(());
+        }
+        let mut vk = 0u32;
+        unsafe { args.VirtualKey(&mut vk)? };
+        let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        // Virtual keys for digits and letters are their ASCII codes.
+        let key = char::from_u32(vk).filter(char::is_ascii_alphanumeric).unwrap_or('\0');
+        let Some(cmd) = drift_core::commands::shortcut(key, down(VK_CONTROL), down(VK_MENU), down(VK_SHIFT)) else {
+            return Ok(());
+        };
+        unsafe { args.SetHandled(true)? };
+        let _ = p.send_event(UserEvent::Ipc(cmd));
+        Ok(())
+    }));
+    let mut token = 0i64;
+    if let Err(e) = unsafe { view.controller().add_AcceleratorKeyPressed(&handler, &mut token) } {
+        eprintln!("drift: shortcut keys unavailable: {e}");
+    }
+}
+
+/// Windows 11 rounds the window, pages included (DWM clips child windows too). Windows 10 stays square.
+pub fn round_corners(window: &tao::window::Window, _radius: f64) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    let pref = DWMWCP_ROUND;
+    let _ = unsafe {
+        DwmSetWindowAttribute(HWND(window.hwnd() as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, std::ptr::from_ref(&pref).cast::<core::ffi::c_void>(), std::mem::size_of_val(&pref) as u32)
+    };
+}
