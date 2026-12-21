@@ -1,0 +1,190 @@
+//! Drift's own downloader: each file in up to 16 byte ranges fetched at once, pause and resume,
+//! progress saved across restarts. Files the engine can't fetch go back to the web view.
+use crate::UserEvent;
+use drift_core::download::{restore, Download, DownloadId, Part, Status};
+use drift_core::fetch::{self, Outcome};
+use drift_core::session::TabId;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use tao::event_loop::EventLoopProxy;
+
+
+struct Item {
+    d: Arc<Mutex<Download>>,
+    stop: Arc<AtomicBool>,
+    tab: Option<TabId>,
+    /// For the speed shown in the list: bytes and time at the last render.
+    last: (u64, Instant),
+    speed: f64,
+}
+
+pub struct Downloads {
+    items: Vec<Item>,
+    file: PathBuf,
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+impl Downloads {
+    pub fn load(file: PathBuf, proxy: EventLoopProxy<UserEvent>) -> Self {
+        let saved = std::fs::read_to_string(&file).map(|s| restore(&s)).unwrap_or_default();
+        let items = saved.into_iter().map(|d| item(d, None)).collect();
+        Downloads { items, file, proxy }
+    }
+
+    pub fn start(&mut self, url: &str, path: PathBuf, tab: TabId, view_only: bool) {
+        let mut d = Download::new(url, path);
+        d.view_only = view_only;
+        let it = item(d, Some(tab));
+        spawn(&it, self.proxy.clone());
+        self.items.insert(0, it);
+        self.save();
+    }
+
+    fn find(&self, id: DownloadId) -> Option<&Item> {
+        self.items.iter().find(|i| i.d.lock().unwrap().id == id)
+    }
+
+    pub fn pause(&self, id: DownloadId) {
+        if let Some(i) = self.find(id) {
+            i.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn resume(&mut self, id: DownloadId) {
+        let proxy = self.proxy.clone();
+        let Some(i) = self.items.iter_mut().find(|i| i.d.lock().unwrap().id == id) else { return };
+        let mut d = i.d.lock().unwrap();
+        if matches!(d.status, Status::Paused | Status::Failed) {
+            d.prepare_resume();
+            drop(d);
+            i.stop = Arc::new(AtomicBool::new(false));
+            spawn(i, proxy);
+        }
+    }
+
+    /// Stops it and forgets it; a file that never finished is deleted.
+    pub fn remove(&mut self, id: DownloadId) {
+        self.pause(id);
+        self.items.retain(|i| {
+            let d = i.d.lock().unwrap();
+            if d.id != id {
+                return true;
+            }
+            if d.status != Status::Done {
+                let _ = std::fs::remove_file(&d.path);
+            }
+            false
+        });
+        self.save();
+    }
+
+    pub fn path(&self, id: DownloadId) -> Option<PathBuf> {
+        self.find(id).map(|i| i.d.lock().unwrap().path.clone())
+    }
+
+    pub fn url(&self, id: DownloadId) -> Option<String> {
+        self.find(id).map(|i| i.d.lock().unwrap().url.clone())
+    }
+
+    /// Finished, and fetched only to be read in a tab.
+    pub fn done_view_only(&self, id: DownloadId) -> bool {
+        self.find(id).is_some_and(|i| {
+            let d = i.d.lock().unwrap();
+            d.view_only && d.status == Status::Done
+        })
+    }
+
+    pub fn tab(&self, id: DownloadId) -> Option<TabId> {
+        self.find(id).and_then(|i| i.tab)
+    }
+
+    pub fn running(&self) -> bool {
+        self.items.iter().any(|i| i.d.lock().unwrap().status == Status::Running)
+    }
+
+    pub fn save(&self) {
+        let all: Vec<Download> = self.items.iter().map(|i| i.d.lock().unwrap().clone()).collect();
+        if let Ok(json) = serde_json::to_string(&all) {
+            let tmp = self.file.with_extension("tmp");
+            if std::fs::write(&tmp, json).is_ok() {
+                let _ = std::fs::rename(&tmp, &self.file);
+            }
+        }
+    }
+
+    /// The list chrome.html shows, with each running download's speed since the last call.
+    pub fn ui_json(&mut self) -> String {
+        let now = Instant::now();
+        let rows: Vec<_> = self
+            .items
+            .iter_mut()
+            .filter(|i| !i.d.lock().unwrap().view_only)
+            .map(|i| {
+                let d = i.d.lock().unwrap();
+                let got = d.received();
+                let dt = now.duration_since(i.last.1).as_secs_f64();
+                if dt >= 0.25 {
+                    i.speed = if d.status == Status::Running { got.saturating_sub(i.last.0) as f64 / dt } else { 0.0 };
+                    i.last = (got, now);
+                }
+                serde_json::json!({
+                    "id": d.id,
+                    "name": d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    "received": got,
+                    "total": d.total,
+                    "status": d.status,
+                    "error": d.error,
+                    "speed": i.speed.round(),
+                    "conns": d.parts.iter().filter(|p| !p.complete()).count(),
+                })
+            })
+            .collect();
+        serde_json::Value::Array(rows).to_string()
+    }
+}
+
+fn item(d: Download, tab: Option<TabId>) -> Item {
+    let got = d.received();
+    Item { d: Arc::new(Mutex::new(d)), stop: Arc::new(AtomicBool::new(false)), tab, last: (got, Instant::now()), speed: 0.0 }
+}
+
+fn spawn(it: &Item, proxy: EventLoopProxy<UserEvent>) {
+    let (d, stop) = (it.d.clone(), it.stop.clone());
+    std::thread::spawn(move || {
+        let r = fetch::run(&d, &stop);
+        let id = {
+            let mut g = d.lock().unwrap();
+            match &r {
+                Ok(Outcome::Finished) if stop.load(Ordering::Relaxed) && !g.parts.iter().all(Part::complete) => g.status = Status::Paused,
+                Ok(Outcome::Finished) => g.status = Status::Done,
+                Ok(Outcome::HandBack) => {}
+                Err(_) if stop.load(Ordering::Relaxed) => g.status = Status::Paused,
+                Err(e) => {
+                    g.status = Status::Failed;
+                    g.error = Some(e.clone());
+                }
+            }
+            g.id
+        };
+        let _ = proxy.send_event(UserEvent::DownloadEnded(id, matches!(r, Ok(Outcome::HandBack))));
+    });
+}
+
+/// Opens the downloaded file, or its folder with the file selected.
+pub fn open(path: &Path, reveal: bool) {
+    #[cfg(target_os = "windows")]
+    let r = if reveal {
+        std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn()
+    } else {
+        std::process::Command::new("explorer").arg(path).spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let r = if reveal { std::process::Command::new("open").arg("-R").arg(path).spawn() } else { std::process::Command::new("open").arg(path).spawn() };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(if reveal { path.parent().unwrap_or(path) } else { path }).spawn();
+    if let Err(e) = r {
+        eprintln!("drift: could not open {}: {e}", path.display());
+    }
+}

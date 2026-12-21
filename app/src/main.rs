@@ -1,6 +1,7 @@
 //! Drift: a browser panel that hides off a screen edge and slides in when the pointer touches it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod downloads;
 mod material;
 mod notify;
 mod platform;
@@ -28,6 +29,10 @@ pub enum UserEvent {
     Notify { tab: TabId, title: String, body: String },
     NotificationClicked(TabId),
     LoadUrl(TabId, String),
+    /// A page started a download; Drift's own downloader takes it. `name` is the file name to suggest.
+    DownloadStart { tab: TabId, url: String, name: String },
+    /// A download stopped (done, paused or failed); `true` = give it back to the web view.
+    DownloadEnded(drift_core::download::DownloadId, bool),
     /// A local PDF to read in a new tab of the current pad.
     OpenPdf(PathBuf),
     /// macOS page zoom keys: 1 in, -1 out, 0 reset.
@@ -68,6 +73,8 @@ pub struct App {
     pads: tabs::PadContexts,
     proxy: EventLoopProxy<UserEvent>,
     last_monitor_check: Instant,
+    downloads: downloads::Downloads,
+    last_downloads_ui: Instant,
     /// macOS page zoom per tab, for this run only.
     zoom: std::collections::HashMap<TabId, f64>,
 }
@@ -98,6 +105,46 @@ impl App {
         let st = &self.session.settings;
         let px = |v: u32| (v as f64 * self.scale).round() as i32;
         shown_rect(st.edge, self.area, px(st.panel_width), px(st.panel_height))
+    }
+
+    fn refresh_downloads(&mut self) {
+        let js = format!("renderDownloads({})", self.downloads.ui_json());
+        let _ = self.chrome.evaluate_script(&js);
+        self.last_downloads_ui = Instant::now();
+    }
+
+    /// The save dialog, starting in the folder used last time (else Downloads); remembers the choice.
+    fn ask_save_path(&mut self, name: &str) -> Option<PathBuf> {
+        let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from));
+        let mut dialog = rfd::FileDialog::new().set_title("Save download").set_file_name(name);
+        if let Some(d) = dir {
+            dialog = dialog.set_directory(d);
+        }
+        let path = dialog.save_file()?;
+        self.session.settings.download_dir = path.parent().map(PathBuf::from);
+        self.mark_dirty();
+        Some(path)
+    }
+
+    /// The bar's save button on a PDF tab: a copy of a cached PDF, or a fresh download of a web one.
+    fn save_pdf(&mut self) {
+        let Some((_, tab)) = self.session.active_tab() else { return };
+        let Some(url) = self.session.pads.iter().flat_map(|p| &p.tabs).find(|t| t.id == tab).map(|t| t.url.clone()) else { return };
+        let Ok(u) = url::Url::parse(&url) else { return };
+        let name = u.path_segments().and_then(|mut s| s.next_back()).filter(|n| !n.is_empty()).unwrap_or("document.pdf");
+        let name = percent_decode(name);
+        let Some(dest) = self.ask_save_path(&name) else { return };
+        if u.scheme() == "file" {
+            if let Ok(src) = u.to_file_path() {
+                if let Err(e) = std::fs::copy(&src, &dest) {
+                    eprintln!("drift: could not save {}: {e}", dest.display());
+                }
+            }
+        } else {
+            self.downloads.start(&url, dest, tab, false);
+            self.refresh_downloads();
+            let _ = self.chrome.evaluate_script("showDownloads()");
+        }
     }
 
     fn refresh_ui(&self) {
@@ -160,6 +207,7 @@ impl App {
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
+        let by_key = matches!(c, Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. });
         let s = &mut self.session;
         match c {
             Command::AddPad { url } => {
@@ -171,6 +219,25 @@ impl App {
                 self.pads.remove(pad);
             }
             Command::MovePad { pad, to } => s.move_pad(pad, to),
+            Command::MoveTab { pad, tab, onto } => s.move_tab(pad, tab, onto),
+            Command::SavePdf => {
+                self.save_pdf();
+                return;
+            }
+            Command::DownloadPause { id } | Command::DownloadResume { id } | Command::DownloadRemove { id } | Command::DownloadOpen { id } | Command::DownloadShow { id } => {
+                match c {
+                    Command::DownloadPause { .. } => self.downloads.pause(id),
+                    Command::DownloadResume { .. } => self.downloads.resume(id),
+                    Command::DownloadRemove { .. } => self.downloads.remove(id),
+                    _ => {
+                        if let Some(p) = self.downloads.path(id) {
+                            downloads::open(&p, matches!(c, Command::DownloadShow { .. }));
+                        }
+                    }
+                }
+                self.refresh_downloads();
+                return;
+            }
             Command::SelectPad { pad } => s.select_pad(pad),
             Command::NewTab { pad } => {
                 if let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| p.home_url.clone()) {
@@ -211,6 +278,10 @@ impl App {
             }
             Command::PinTab { pad, tab, on } => s.set_tab_pinned(pad, tab, on),
             Command::SetTabGroup { pad, tab, group } => s.set_tab_group(pad, tab, group.as_deref()),
+            Command::SetOpacity { percent } => {
+                s.settings.opacity = percent.clamp(30, 100);
+                platform::set_opacity(&self.window, s.settings.opacity as f64 / 100.0);
+            }
             Command::SetOpenAtLogin { on } => {
                 s.settings.open_at_login = on;
                 platform::set_open_at_login(on);
@@ -245,6 +316,18 @@ impl App {
         self.sync_tabs();
         self.refresh_ui();
         self.mark_dirty();
+        if by_key {
+            // The key came from the view just hidden, which loses focus; without this the next
+            // shortcut lands nowhere.
+            match self.tabs.active(&self.session) {
+                Some(v) => {
+                    let _ = v.focus();
+                }
+                None => {
+                    let _ = self.chrome.focus();
+                }
+            }
+        }
     }
 
     fn on_user_event(&mut self, e: UserEvent, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
@@ -286,6 +369,35 @@ impl App {
                 if let Some(v) = self.tabs.get(tab) {
                     let _ = v.load_url(&url);
                 }
+            }
+            UserEvent::DownloadStart { tab, url, name } => {
+                if tabs::is_pdf(std::path::Path::new(&name)) {
+                    // PDF links are for reading: fetch to a cache, open in a tab; the bar's save button keeps a copy.
+                    let dir = data_dir().join("pdf-cache");
+                    let _ = std::fs::create_dir_all(&dir);
+                    self.downloads.start(&url, drift_core::files::unique_path(&dir, &name), tab, true);
+                } else if let Some(path) = self.ask_save_path(&name) {
+                    self.downloads.start(&url, path, tab, false);
+                    self.refresh_downloads();
+                    let _ = self.chrome.evaluate_script("showDownloads()");
+                }
+            }
+            UserEvent::DownloadEnded(id, hand_back) => {
+                let (path, tab, url) = (self.downloads.path(id), self.downloads.tab(id), self.downloads.url(id));
+                if hand_back {
+                    // A sign-in page or refusal: the web view downloads it, with the site's cookies, to the same file.
+                    self.downloads.remove(id);
+                    if let (Some(tab), Some(url), Some(path)) = (tab, url, path) {
+                        tabs::let_view_download(&url, path);
+                        if let Some(v) = self.tabs.get(tab) {
+                            let _ = v.load_url(&url);
+                        }
+                    }
+                } else if let Some(p) = path.filter(|_| self.downloads.done_view_only(id)) {
+                    let _ = self.proxy.send_event(UserEvent::OpenPdf(p));
+                }
+                self.downloads.save();
+                self.refresh_downloads();
             }
             UserEvent::OpenPdf(path) => {
                 let Some(pad) = self.session.selected_pad else { return };
@@ -406,6 +518,12 @@ impl App {
             self.last_monitor_check = Instant::now();
             self.check_monitors(target);
         }
+        if self.downloads.running() && self.last_downloads_ui.elapsed() >= Duration::from_millis(500) {
+            self.refresh_downloads();
+            if self.last_monitor_check.elapsed() < Duration::from_millis(40) {
+                self.downloads.save(); // about once a second: progress survives a crash
+            }
+        }
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
             self.save_now();
         }
@@ -414,6 +532,11 @@ impl App {
             _ => Duration::from_millis(30),
         }
     }
+}
+
+/// `Report%20Q4.pdf` → `Report Q4.pdf`.
+fn percent_decode(s: &str) -> String {
+    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_else(|| s.to_string())
 }
 
 /// `{"resize":"nw"}` from chrome.html: a mouse-down on the panel's border.
@@ -475,6 +598,7 @@ fn main() -> wry::Result<()> {
     let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
     let applied = material::apply(&window, session.settings.material);
     let app_open_at_login = session.settings.open_at_login;
+    platform::set_opacity(&window, session.settings.opacity.clamp(30, 100) as f64 / 100.0);
 
     let ipc_proxy = proxy.clone();
     let chrome = WebViewBuilder::new()
@@ -497,6 +621,7 @@ fn main() -> wry::Result<()> {
         notify::show(uuid::Uuid::nil(), "Drift", "Drift", "Notifications work.", proxy.clone());
     }
 
+    let proxy_dl = proxy.clone();
     let mut app = App {
         window,
         chrome,
@@ -520,7 +645,10 @@ fn main() -> wry::Result<()> {
         proxy,
         last_monitor_check: Instant::now(),
         zoom: Default::default(),
+        downloads: downloads::Downloads::load(data.join("downloads.json"), proxy_dl),
+        last_downloads_ui: Instant::now(),
     };
+    app.refresh_downloads();
     app.sync_tabs();
     app.refresh_ui();
 

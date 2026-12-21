@@ -1,4 +1,5 @@
 //! Commands the chrome UI posts over IPC, and the state it renders.
+use crate::download::DownloadId;
 use crate::session::{Edge, Material, PadId, Session, TabId};
 use serde::Deserialize;
 use serde_json::json;
@@ -9,6 +10,15 @@ pub enum Command {
     AddPad { url: String },
     RemovePad { pad: PadId },
     MovePad { pad: PadId, to: usize },
+    MoveTab { pad: PadId, tab: TabId, onto: TabId },
+    DownloadPause { id: DownloadId },
+    DownloadResume { id: DownloadId },
+    /// Forget it; an unfinished file is deleted.
+    DownloadRemove { id: DownloadId },
+    DownloadOpen { id: DownloadId },
+    DownloadShow { id: DownloadId },
+    /// Save the PDF in the current tab somewhere the user picks.
+    SavePdf,
     SelectPad { pad: PadId },
     NewTab { pad: PadId },
     CloseTab { pad: PadId, tab: TabId },
@@ -26,6 +36,7 @@ pub enum Command {
     SetMaterial { material: Material },
     SetVerticalTabs { on: bool },
     SetOpenAtLogin { on: bool },
+    SetOpacity { percent: u8 },
     PinTab { pad: PadId, tab: TabId, on: bool },
     /// `group: null` takes the tab out of its group.
     SetTabGroup { pad: PadId, tab: TabId, group: Option<String> },
@@ -79,7 +90,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "open_at_login": s.settings.open_at_login }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity }).to_string()
 }
 
 #[cfg(test)]

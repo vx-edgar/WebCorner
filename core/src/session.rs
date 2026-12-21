@@ -50,12 +50,16 @@ pub struct Settings {
     pub panel_height: u32,
     pub vertical_tabs: bool,
     pub open_at_login: bool,
+    /// Where the last download was saved; the save dialog starts there.
+    pub download_dir: Option<std::path::PathBuf>,
+    /// Whole-panel opacity in percent, 30..=100.
+    pub opacity: u8,
     pub material: Material,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, open_at_login: true, material: Material::Auto }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto }
     }
 }
 
@@ -189,6 +193,18 @@ impl Session {
         let pad = self.pads.remove(i);
         let to = to_index.min(self.pads.len());
         self.pads.insert(to, pad);
+    }
+
+    /// Drag-and-drop: the tab takes `onto`'s place and joins its pinned row or group, so
+    /// pinned tabs stay first and groups stay together.
+    pub fn move_tab(&mut self, pad: PadId, tab: TabId, onto: TabId) {
+        let Some(p) = self.pad_mut(pad) else { return };
+        let (Some(from), Some(to)) = (p.tabs.iter().position(|t| t.id == tab), p.tabs.iter().position(|t| t.id == onto)) else { return };
+        let (pinned, group) = (p.tabs[to].pinned, p.tabs[to].group.clone());
+        let mut t = p.tabs.remove(from);
+        t.pinned = pinned;
+        t.group = group;
+        p.tabs.insert(to, t);
     }
 
     pub fn select_pad(&mut self, id: PadId) {
@@ -372,6 +388,25 @@ mod tests {
         assert_eq!(s.pads[0].selected_tab, Some(t));
         assert_eq!(s.new_pdf_tab(pad, &dir.join("run.exe")), None);
         assert_eq!(s.new_pdf_tab(pad, Path::new("relative.pdf")), None);
+    }
+
+    #[test]
+    fn drag_tabs_to_reorder() {
+        let mut s = Session::default();
+        let pad = s.add_pad("a.com").unwrap();
+        let b = s.new_tab(pad, "b.com").unwrap();
+        let c = s.new_tab(pad, "c.com").unwrap();
+        let a = s.pads[0].tabs[0].id;
+        s.move_tab(pad, c, a);
+        assert_eq!(tab_order(&s, pad), ["c", "a", "b"]);
+        s.move_tab(pad, c, b);
+        assert_eq!(tab_order(&s, pad), ["a", "b", "c"]);
+        s.set_tab_pinned(pad, a, true);
+        s.set_tab_group(pad, b, Some("g"));
+        s.move_tab(pad, c, b); // dropped into the group: joins it
+        assert_eq!(tab_order(&s, pad), ["a*", "b@g", "c@g"]);
+        s.move_tab(pad, b, a); // dropped on a pinned tab: pinned
+        assert_eq!(tab_order(&s, pad), ["b*", "a*", "c@g"]);
     }
 
     #[test]

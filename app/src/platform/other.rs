@@ -21,3 +21,4 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     m
 }
 pub fn set_open_at_login(_on: bool) {}
+pub fn set_opacity(_window: &tao::window::Window, _alpha: f64) {}

@@ -87,8 +87,23 @@ pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDr
     }
 }
 
+thread_local! {
+    /// Downloads Drift's engine gave back, by URL, and where the web view should save them.
+    static VIEW_DOWNLOADS: std::cell::RefCell<HashMap<String, PathBuf>> = Default::default();
+}
+
+/// The next web-view download of `url` goes ahead, to `path`, instead of to Drift's engine.
+pub fn let_view_download(url: &str, path: PathBuf) {
+    VIEW_DOWNLOADS.with(|m| m.borrow_mut().insert(url.to_string(), path));
+}
+
 fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
     let dir = directories::UserDirs::new()?.download_dir()?.to_path_buf();
+    Some(drift_core::files::unique_path(&dir, &file_name(url, suggested)))
+}
+
+/// A safe file name for a download: the engine's suggestion, else the URL's last part.
+fn file_name(url: &str, suggested: &Path) -> String {
     let name = suggested
         .file_name()
         .and_then(|n| n.to_str())
@@ -97,8 +112,7 @@ fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
         .unwrap_or_else(|| "download".into());
     // Never let a server-chosen name step outside Downloads.
     let name = name.replace('\\', "/");
-    let name = Path::new(&name).file_name().and_then(|n| n.to_str()).unwrap_or("download").to_string();
-    Some(drift_core::files::unique_path(&dir, &name))
+    Path::new(&name).file_name().and_then(|n| n.to_str()).unwrap_or("download").to_string()
 }
 
 impl Tabs {
@@ -260,12 +274,26 @@ fn build_view(
                 }
             }
         })
-        .with_download_started_handler(|url, path| match download_target(&url, path) {
-            Some(p) => {
-                *path = p;
-                true
+        .with_download_started_handler({
+            let p = proxy.clone();
+            move |url, path| {
+                if let Some(to) = VIEW_DOWNLOADS.with(|m| m.borrow_mut().remove(&url)) {
+                    *path = to; // handed back by Drift's downloader
+                    return true;
+                }
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    let _ = p.send_event(UserEvent::DownloadStart { tab, url: url.clone(), name: file_name(&url, path) });
+                    return false;
+                }
+                // blob: and data: downloads only exist inside the page: the web view saves them.
+                match download_target(&url, path) {
+                    Some(t) => {
+                        *path = t;
+                        true
+                    }
+                    None => false,
+                }
             }
-            None => false,
         })
         .build_as_child(window)?;
     crate::platform::attach_shields(&view, shields);

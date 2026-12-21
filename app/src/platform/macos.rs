@@ -188,3 +188,12 @@ pub fn set_open_at_login(on: bool) {
     }
     let _ = std::fs::write(&plist, body);
 }
+
+/// Whole-window opacity.
+pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
+    use tao::platform::macos::WindowExtMacOS;
+    let ns = window.ns_window() as *const objc2_app_kit::NSWindow;
+    if let Some(ns) = unsafe { ns.as_ref() } {
+        ns.setAlphaValue(alpha);
+    }
+}
