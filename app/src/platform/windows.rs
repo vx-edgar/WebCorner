@@ -207,3 +207,6 @@ pub fn round_corners(window: &tao::window::Window, _radius: f64) {
         DwmSetWindowAttribute(HWND(window.hwnd() as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, std::ptr::from_ref(&pref).cast::<core::ffi::c_void>(), std::mem::size_of_val(&pref) as u32)
     };
 }
+
+/// Nothing to do: Windows only hides what we hide.
+pub fn keep_visible(_window: &tao::window::Window) {}

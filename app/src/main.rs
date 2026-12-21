@@ -7,6 +7,7 @@ mod notify;
 mod platform;
 mod tabs;
 mod units;
+mod widget;
 
 use drift_core::commands::{self, Command};
 use drift_core::layout::{self, layout, Rect};
@@ -78,6 +79,11 @@ pub struct App {
     mods: tao::keyboard::ModifiersState,
     /// The address box dropped below a tab, while it's open.
     addr_view: Option<WebView>,
+    /// The floating downloads window, while downloads run and the user hasn't closed it.
+    widget: Option<widget::Widget>,
+    widget_closed: bool,
+    /// Latest downloads list for the widget, not yet shown.
+    widget_json: Option<String>,
     /// macOS page zoom per tab, for this run only.
     zoom: std::collections::HashMap<TabId, f64>,
 }
@@ -111,9 +117,28 @@ impl App {
     }
 
     fn refresh_downloads(&mut self) {
-        let js = format!("renderDownloads({})", self.downloads.ui_json());
-        let _ = self.chrome.evaluate_script(&js);
+        let json = self.downloads.ui_json();
+        let _ = self.chrome.evaluate_script(&format!("renderDownloads({json})"));
+        self.widget_json = Some(json);
         self.last_downloads_ui = Instant::now();
+    }
+
+    fn sync_widget(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let n = self.downloads.active();
+        if n == 0 {
+            self.widget = None;
+            self.widget_closed = false; // the next download shows it again
+            return;
+        }
+        if self.widget_closed {
+            return;
+        }
+        if self.widget.is_none() {
+            self.widget = widget::Widget::open(target, &self.proxy);
+        }
+        if let (Some(w), Some(json)) = (&mut self.widget, self.widget_json.take()) {
+            w.show(&json, n, self.area, self.scale);
+        }
     }
 
     /// A fresh view each time, so it's created above the page views and floats over the page.
@@ -410,6 +435,13 @@ impl App {
                     self.close_address();
                 } else if let Some(dir) = resize_message(&body) {
                     let _ = self.window.drag_resize_window(dir); // macOS: unsupported, its native borders resize
+                } else if body.contains("\"widget\":\"close\"") {
+                    self.widget = None;
+                    self.widget_closed = true;
+                } else if body.contains("\"widget\":\"drag\"") {
+                    if let Some(w) = &self.widget {
+                        w.drag();
+                    }
                 } else if let Some(b) = editing_message(&body) {
                     self.editing = b;
                 } else if let Some(open) = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("menu")?.as_bool()) {
@@ -597,6 +629,7 @@ impl App {
                 self.downloads.save(); // about once a second: progress survives a crash
             }
         }
+        self.sync_widget(target);
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
             self.save_now();
         }
@@ -731,6 +764,9 @@ fn main() -> wry::Result<()> {
         last_downloads_ui: Instant::now(),
         mods: Default::default(),
         addr_view: None,
+        widget: None,
+        widget_closed: false,
+        widget_json: None,
     };
     app.refresh_downloads();
     app.sync_tabs();

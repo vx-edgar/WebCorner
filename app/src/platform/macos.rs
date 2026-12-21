@@ -217,3 +217,13 @@ pub fn round_corners(window: &tao::window::Window, radius: f64) {
     }
     window.set_has_shadow(true);
 }
+
+/// Stay on screen when `give_back_focus` hides the app after the panel tucks away.
+pub fn keep_visible(window: &tao::window::Window) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use tao::platform::macos::WindowExtMacOS;
+    if let Some(w) = unsafe { (window.ns_window() as *const AnyObject).as_ref() } {
+        let _: () = unsafe { msg_send![w, setCanHide: false] };
+    }
+}

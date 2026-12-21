@@ -104,6 +104,11 @@ impl Downloads {
         self.items.iter().any(|i| i.d.lock().unwrap().status == Status::Running)
     }
 
+    /// Running downloads the user asked for (not PDFs fetched for reading).
+    pub fn active(&self) -> usize {
+        self.items.iter().filter(|i| { let d = i.d.lock().unwrap(); d.status == Status::Running && !d.view_only }).count()
+    }
+
     pub fn save(&self) {
         let all: Vec<Download> = self.items.iter().map(|i| i.d.lock().unwrap().clone()).collect();
         if let Ok(json) = serde_json::to_string(&all) {
