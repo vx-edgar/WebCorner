@@ -27,6 +27,8 @@ pub enum UserEvent {
     PageEditing(bool),
     TabUrl(TabId, String),
     TabTitle(TabId, String),
+    /// A Comms page's unread chats by kind, as JSON of numbers.
+    ChatCounts(TabId, String),
     NewTab(PadId, String),
     /// `id` is the page's own number for the notification, to hand its click back to the page.
     Notify { tab: TabId, id: u64, title: String, body: String },
@@ -675,6 +677,9 @@ impl App {
                 self.session.set_tab_url(tab, &url);
                 self.refresh_ui();
                 self.mark_dirty();
+            }
+            UserEvent::ChatCounts(tab, json) => {
+                let _ = self.chrome.evaluate_script(&format!("setCounts(\"{tab}\", {json})"));
             }
             UserEvent::TabTitle(tab, title) => {
                 self.session.set_tab_title(tab, &title);

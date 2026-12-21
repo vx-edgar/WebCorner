@@ -205,6 +205,17 @@ fn notify_message(body: &str) -> Option<(u64, String, String)> {
     Some((n.get("id").and_then(|x| x.as_u64()).unwrap_or(0), s("title"), s("body")))
 }
 
+/// A Comms page's unread breakdown, rebuilt from numbers only (the page's own JSON never reaches the panel).
+fn chat_counts(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let c = v.get("chat_counts")?.as_object()?;
+    let out: serde_json::Map<String, serde_json::Value> = ["personal", "groups", "communities", "archived"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), serde_json::Value::from(c.get(*k)?.as_u64()?.min(100_000)))))
+        .collect();
+    Some(serde_json::Value::Object(out).to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_view(
     window: &Window,
@@ -255,6 +266,7 @@ fn build_view(
         .with_hotkeys_zoom(cfg!(windows))
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/zoom.js") } else { "" })
         .with_initialization_script(notify_js)
+        .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
         .with_ipc_handler(move |req| {
             // Pages may only send the number-key shortcuts, never other panel commands.
             let key = matches!(commands::parse(req.body()), Some(Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. }));
@@ -266,6 +278,8 @@ fn build_view(
                 let _ = p_ipc.send_event(UserEvent::Zoom(tab, dir));
             } else if let Some((id, title, body)) = notify_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::Notify { tab, id, title, body });
+            } else if let Some(c) = chat_counts(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::ChatCounts(tab, c));
             }
         })
         .with_on_page_load_handler(move |ev, url| {
