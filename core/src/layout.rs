@@ -31,7 +31,7 @@ pub fn pick_monitor(monitors: &[Rect], current: Rect, panel: Rect, primary: Opti
 }
 
 pub const STRIP_W: i32 = 56;
-pub const TABBAR_H: i32 = 36;
+pub const TABBAR_H: i32 = 44; // room above the tabs for their unread badges
 /// Width of the tab column when tabs are vertical, and when it's collapsed to icons.
 pub const TABCOL_W: i32 = 180;
 pub const TABCOL_ICONS_W: i32 = 44;
@@ -149,18 +149,18 @@ mod tests {
     fn layout_puts_strip_on_edge_side() {
         let l = layout(Edge::Right, 480, 1000, 0);
         assert_eq!(l.strip, Rect { x: 424, y: 0, w: 56, h: 1000 });
-        assert_eq!(l.tabbar, Rect { x: 0, y: 0, w: 424, h: 36 });
-        assert_eq!(l.content, Rect { x: 5, y: 36, w: 419, h: 959 });
+        assert_eq!(l.tabbar, Rect { x: 0, y: 0, w: 424, h: 44 });
+        assert_eq!(l.content, Rect { x: 5, y: 44, w: 419, h: 951 });
         let l = layout(Edge::BottomLeft, 480, 1000, 0);
         assert_eq!(l.strip.x, 0);
-        assert_eq!(l.tabbar, Rect { x: 56, y: 0, w: 424, h: 36 });
-        assert_eq!(l.content, Rect { x: 56, y: 36, w: 419, h: 959 });
+        assert_eq!(l.tabbar, Rect { x: 56, y: 0, w: 424, h: 44 });
+        assert_eq!(l.content, Rect { x: 56, y: 44, w: 419, h: 951 });
     }
 
     #[test]
     fn vertical_tabs_take_a_column_beside_the_strip() {
-        assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W).content, Rect { x: 5, y: 36, w: 239, h: 959 });
-        assert_eq!(layout(Edge::Left, 480, 1000, TABCOL_W).content, Rect { x: 236, y: 36, w: 239, h: 959 });
+        assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W).content, Rect { x: 5, y: 44, w: 239, h: 951 });
+        assert_eq!(layout(Edge::Left, 480, 1000, TABCOL_W).content, Rect { x: 236, y: 44, w: 239, h: 951 });
         let mut s = crate::session::Settings::default();
         assert_eq!(tab_column(&s), 0);
         s.vertical_tabs = true;
