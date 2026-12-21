@@ -494,7 +494,8 @@
     $("rmacct").style.display = p.comms && t.account ? "block" : "none";
     const inSplit = p.panes.includes(t.id);
     $("splittab").textContent = inSplit ? "Remove from split view" : "Open in split view";
-    $("splittab").style.display = inSplit ? (p.panes.length > 1 ? "block" : "none") : (p.panes.length < 3 ? "block" : "none");
+    $("splittab").style.display = inSplit ? (p.panes.length > 1 || splitPartner(p, t) ? "block" : "none") : (p.panes.length < 3 ? "block" : "none");
+    if (inSplit && p.panes.length === 1) $("splittab").textContent = "Open in split view";
     const names = [...new Set(p.tabs.map(x => x.group).filter(Boolean))];
     $("groups").replaceChildren(...names.map(g => {
       const b = document.createElement("button");
@@ -536,7 +537,14 @@
   }
   $("addacct").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "add_account", pad: p.id, url: menuTab.url }); closeMenus(); };
   $("rmacct").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "close_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
-  $("splittab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: p.panes.includes(menuTab.id) ? "split_remove" : "split_add", pad: p.id, tab: menuTab.id }); closeMenus(); };
+  // On the tab already showing, split view pairs it with its neighbour (next tab, else the one before).
+  const splitPartner = (p, t) => { const i = p.tabs.findIndex(x => x.id === t.id); return p.tabs[i + 1] || p.tabs[i - 1] || null; };
+  $("splittab").onclick = () => {
+    const p = cur(); if (!p || !menuTab) return;
+    if (p.panes.length === 1 && p.panes[0] === menuTab.id) { const n = splitPartner(p, menuTab); if (n) send({ cmd: "split_add", pad: p.id, tab: n.id }); }
+    else send({ cmd: p.panes.includes(menuTab.id) ? "split_remove" : "split_add", pad: p.id, tab: menuTab.id });
+    closeMenus();
+  };
   $("splitdir").onclick = () => { const p = cur(); if (p) send({ cmd: "set_split_rows", pad: p.id, on: !p.split_rows }); };
   $("splitx").onclick = () => { const p = cur(); if (p) send({ cmd: "split_clear", pad: p.id }); };
   $("sleeptab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "hibernate_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
