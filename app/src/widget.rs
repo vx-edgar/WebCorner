@@ -29,7 +29,7 @@ impl Widget {
         let window = platform::window_builder(builder).build(target).ok()?;
         platform::keep_visible(&window);
         let p = proxy.clone();
-        let view = WebViewBuilder::new()
+        let view = crate::platform::scrollbars(WebViewBuilder::new())
             .with_html(include_str!("../assets/widget.html"))
             .with_transparent(true)
             .with_bounds(units::bounds(Rect { x: 0, y: 0, w: 1, h: 1 }))

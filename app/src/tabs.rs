@@ -43,7 +43,7 @@ impl PadContexts {
         {
             let dir = self.dir.join(pad.to_string());
             let ctx = self.contexts.entry(pad).or_insert_with(|| wry::WebContext::new(Some(dir)));
-            let b = WebViewBuilder::new_with_web_context(ctx);
+            let b = crate::platform::scrollbars(WebViewBuilder::new_with_web_context(ctx));
             #[cfg(windows)]
             let b = {
                 use wry::WebViewBuilderExtWindows;

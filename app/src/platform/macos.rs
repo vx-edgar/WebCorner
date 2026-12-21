@@ -247,3 +247,8 @@ pub fn keep_visible(window: &tao::window::Window) {
         let _: () = unsafe { msg_send![w, setCanHide: false] };
     }
 }
+
+/// The system already hides scrollbars when not scrolling (macOS default).
+pub fn scrollbars(b: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
+    b
+}

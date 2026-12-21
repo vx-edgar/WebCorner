@@ -184,7 +184,7 @@ impl App {
             .replace("__TAB__", &js(serde_json::to_string(&tab.to_string()).unwrap_or_default()))
             .replace("__URL__", &js(serde_json::to_string(url).unwrap_or_default()));
         let p = self.proxy.clone();
-        let built = WebViewBuilder::new()
+        let built = platform::scrollbars(WebViewBuilder::new())
             .with_html(html)
             .with_transparent(true)
             .with_bounds(units::bounds(r))
@@ -933,7 +933,7 @@ fn main() -> wry::Result<()> {
     platform::set_opacity(&window, session.settings.opacity.clamp(30, 100) as f64 / 100.0);
 
     let ipc_proxy = proxy.clone();
-    let chrome = WebViewBuilder::new()
+    let chrome = platform::scrollbars(WebViewBuilder::new())
         .with_html(include_str!("../assets/chrome.html"))
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/keys.js") } else { "" })
         .with_drag_drop_handler(tabs::pdf_drop_handler(proxy.clone()))

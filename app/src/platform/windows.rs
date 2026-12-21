@@ -225,3 +225,9 @@ pub fn round_view(view: &wry::WebView, w: i32, h: i32, radius: i32) {
 
 /// Nothing to do: Windows only hides what we hide.
 pub fn keep_visible(_window: &tao::window::Window) {}
+
+/// Thin scrollbars that fade out when not scrolling, in every view (they share one engine setup, so all must match).
+pub fn scrollbars(b: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
+    use wry::WebViewBuilderExtWindows;
+    b.with_scroll_bar_style(wry::ScrollBarStyle::FluentOverlay)
+}
