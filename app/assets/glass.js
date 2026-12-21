@@ -43,12 +43,40 @@
     ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
     ${app ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
+  // Names this page defines but the lists above miss (apps rename their variables): background-like
+  // ones turn to glass, bubble-like ones take the WebPad bubble colors. Looked up again as the app loads.
+  const guess = () => {
+    const names = new Set();
+    for (const el of [document.documentElement, document.body, document.querySelector("#app"), document.querySelector("[data-theme], .dark, .light")]) {
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      for (let i = 0; i < cs.length; i++) if (cs[i].startsWith("--") && !cs[i].startsWith("--wp-") && !cs[i].startsWith("--webpad")) names.add(cs[i]);
+    }
+    const out = [];
+    for (const n of names) {
+      if (/-rgb$|shadow|border|icon|text|font|size|radius|spacing|width|height|duration|z-index/i.test(n)) continue;
+      if (/outgoing|bubble.*(out|own|sent)|(own|sent|out).*bubble|message-out/i.test(n)) out.push(`${n}: var(--wp-out) !important;`);
+      else if (/incoming|bubble.*(in|received)|(in|received).*bubble|message-in/i.test(n)) out.push(`${n}: var(--wp-in) !important;`);
+      else if (/background|surface|panel|wash|canvas/i.test(n) && !/button|badge|hover|active|pressed|selected|unread|accent|brand|input|bubble|tooltip|menu|popup|modal|dropdown|toast/i.test(n)) out.push(`${n}: ${glass} !important;`);
+    }
+    return { css: out.length ? `:root, body, body[class], #app, [data-theme], .dark, .light { ${out.join(" ")} }` : "", count: names.size };
+  };
+  // Constructed style sheets aren't blocked by a page's Content-Security-Policy, unlike a <style> tag.
+  const fixed = new CSSStyleSheet(), found = new CSSStyleSheet();
+  fixed.replaceSync(css);
   const put = () => {
-    let s = document.getElementById("webpad-glass");
-    if (!s) { s = document.createElement("style"); s.id = "webpad-glass"; s.textContent = css; }
-    (document.head || document.documentElement).appendChild(s); // last, so it wins over the app's own sheets
+    const others = document.adoptedStyleSheets.filter(x => x !== fixed && x !== found);
+    document.adoptedStyleSheets = [...others, fixed, found]; // last, so they win over the app's own sheets
+  };
+  let seen = -1, tries = 0;
+  const refresh = () => {
+    const g = guess();
+    if (g.count !== seen) { seen = g.count; found.replaceSync(g.css); }
+    put();
+    if (++tries === 6) window.ipc && window.ipc.postMessage(JSON.stringify({ skin_probe: [...new Set([document.documentElement, document.body].filter(Boolean).flatMap(el => { const cs = getComputedStyle(el); const o = []; for (let i = 0; i < cs.length; i++) if (cs[i].startsWith("--")) o.push(cs[i] + ": " + cs.getPropertyValue(cs[i]).trim()); return o; }))].join("\n") }));
   };
   if (document.documentElement) put();
-  document.addEventListener("DOMContentLoaded", put);
-  window.addEventListener("load", put);
+  document.addEventListener("DOMContentLoaded", refresh);
+  window.addEventListener("load", refresh);
+  setInterval(refresh, 5000);
 })();

@@ -3,8 +3,9 @@ use tao::event_loop::{EventLoop, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::WindowBuilder;
 
 pub fn configure_event_loop(_el: &mut EventLoop<UserEvent>) {}
+/// Linux is only a local test harness: a GTK window must be realized (visible) before web views attach.
 pub fn window_builder(b: WindowBuilder) -> WindowBuilder {
-    b
+    b.with_visible(true)
 }
 pub fn give_back_focus(_target: &EventLoopWindowTarget<UserEvent>, _had_focus: bool) {}
 pub fn start_shields(_proxy: &EventLoopProxy<UserEvent>) {}

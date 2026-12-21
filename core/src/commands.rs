@@ -122,7 +122,8 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             let host_of = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string));
             // "WhatsApp 2": numbered only when an app has more than one account tab.
             let account_no = |i: usize| {
-                let h = host_of(&p.tabs[i].url);
+                let h = host_of(&p.tabs[i].url)?;
+                let h = Some(h);
                 let same = |t: &&crate::session::Tab| host_of(&t.url) == h;
                 (p.comms && p.tabs.iter().filter(same).count() > 1).then(|| p.tabs[..i].iter().filter(same).count() + 1)
             };

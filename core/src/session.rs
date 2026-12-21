@@ -506,7 +506,11 @@ impl Session {
         p.tabs.insert(at, t);
     }
 
+    /// A failed load (offline, blocked) reports an empty or blank URL; keep the tab's real one.
     pub fn set_tab_url(&mut self, tab: TabId, url: &str) {
+        if url.is_empty() || url.starts_with("about:") {
+            return;
+        }
         if let Some(t) = self.tab_mut(tab) {
             t.url = url.to_string();
         }
@@ -646,6 +650,9 @@ mod comms_tests {
         s.show_comms_home(other);
         assert!(s.pads[1].selected_tab.is_some(), "only Comms has a dashboard");
         let id = cid;
+        s.set_tab_url(t0, "");
+        s.set_tab_url(t0, "about:blank");
+        assert_eq!(s.pads[0].tabs[0].url, COMMS_APPS[0], "a failed load keeps the tab's address");
         let a = s.add_account(cid, "https://web.whatsapp.com/").unwrap();
         let c = &s.pads[0];
         assert_eq!(c.tabs[1].id, a, "next to the first WhatsApp");
