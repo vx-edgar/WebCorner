@@ -162,6 +162,7 @@
   .crow { display:flex; align-items:center; justify-content:space-between; padding:4px 10px; }
   .menu .crow input { width:34px; height:22px; padding:0; border:1px solid var(--line); border-radius:5px; background:none; cursor:pointer; }
   .menu input[type=range] { background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
+  #vidmenu { width:260px; } #vidmenu .lbl { white-space:normal; overflow-wrap:anywhere; }
   #dlmenu { width:310px; max-height:70vh; overflow-y:auto; }
   .dl { padding:7px 8px; border-radius:6px; }
   .dl .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -204,6 +205,7 @@
   <button class="icon" id="newtab" title="New tab"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
   <button class="icon" id="splitdir" title="Split view: side by side or stacked"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM12 5v14"/></svg></button>
   <button class="icon" id="splitx" title="Close split view"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9 10l6 6M15 10l-6 6"/></svg></button>
+  <button class="icon" id="grab" title="Download video from this page"><svg viewBox="0 0 24 24"><path d="M4 6h11v12H4zM15 10l5-3v10l-5-3"/></svg></button>
   <button class="icon" id="savepdf" title="Download this PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
   <button class="icon" id="shield" title="Shields for this pad"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg></button>
   <button class="icon" id="bell" title="Notifications for this pad"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg></button>
@@ -240,6 +242,7 @@
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div></div>
 <div class="menu" id="padmenu"><button id="rmpad">Remove pad</button></div>
 <div id="dividers"></div>
+<div class="menu" id="vidmenu"></div>
 <div class="menu" id="tabmenu">
   <button id="addacct">Add another account</button>
   <button id="rmacct">Remove this account</button>
@@ -294,7 +297,7 @@
     m.style.left = Math.max(4, x) + "px";
     m.style.top = Math.min(innerHeight - h - 4, r.top) + "px";
   }
-  addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl")) closeMenus(); });
+  addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl,#grab")) closeMenus(); });
   addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 
   $("add").onclick = () => { openMenu($("addmenu"), $("add")); $("url").value = ""; $("url").focus(); };
@@ -718,7 +721,7 @@
     if (running.length) top.append(el("b", "hacc", size(running.reduce((n, d) => n + (d.speed || 0), 0)) + "/s"));
     col.append(top);
     const add = el("div", "hcard"); add.append(el("div", "lbl", "Add a download"));
-    const row = el("div", "dladd"), inp = el("input"); inp.id = "dlurl"; inp.placeholder = "Paste a link or magnet"; inp.spellcheck = false; inp.value = keep;
+    const row = el("div", "dladd"), inp = el("input"); inp.id = "dlurl"; inp.placeholder = "Paste a link, magnet or video page"; inp.spellcheck = false; inp.value = keep;
     const go = el("button", "btn pri", "Download");
     const submit = () => { const u = inp.value.trim(); if (u) { send({ cmd: "add_download", url: u }); inp.value = ""; } };
     go.onclick = submit; inp.onkeydown = e => { if (e.key === "Enter") submit(); };
@@ -749,8 +752,26 @@
     if (keep) { inp.focus(); inp.setSelectionRange(keep.length, keep.length); }
   }
   window.showDownloads = () => { if (!$("dlmenu").classList.contains("open")) openMenu($("dlmenu"), $("dl")); };
-  $("dl").onclick = () => send({ cmd: "show_downloads" });
+  $("dl").onclick = () => { closeMenus(); send({ cmd: "show_downloads" }); };
   $("savepdf").onclick = () => send({ cmd: "save_pdf" });
+  // Video: yt-dlp looks the page up in the app, then videoFormats() lists the qualities to pick from.
+  let vidUrl = null;
+  const vidMsg = t => { const m = $("vidmenu"); m.replaceChildren(el("div", "lbl", t)); };
+  $("grab").onclick = () => {
+    const p = cur(), t = p && p.tabs.find(x => x.id === p.selected_tab); if (!t) return;
+    vidUrl = t.url;
+    vidMsg("Looking for a video on this page… The first time, WebPad also fetches its video tools (about 150 MB).");
+    openMenu($("vidmenu"), $("grab"));
+    send({ cmd: "find_video", tab: t.id });
+  };
+  window.videoFormats = r => {
+    if (r.url !== vidUrl || !$("vidmenu").classList.contains("open")) return;
+    if (r.error) return vidMsg(r.error);
+    const m = $("vidmenu"), pick = h => () => { send({ cmd: "grab_video", url: r.url, height: h }); closeMenus(); };
+    const title = el("div", "lbl", r.title); title.style.fontWeight = "600";
+    const opts = [["Best quality", 0], ...r.heights.map(h => [h >= 2160 ? "4K (" + h + "p)" : h + "p", h])].map(([label, h]) => { const b = el("button", "", label); b.onclick = pick(h); return b; });
+    m.replaceChildren(title, ...opts);
+  };
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
   $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
@@ -824,6 +845,7 @@
     const split = !!(p && !S.home && p.panes.length > 1);
     $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
     if (split) $("splitdir").firstChild.innerHTML = p.split_rows ? '<path d="M4 5h16v14H4zM4 12h16"/>' : '<path d="M4 5h16v14H4zM12 5v14"/>';
+    $("grab").style.display = t && !S.home && /^https?:/.test(t.url) && !(p && p.comms) ? "flex" : "none";
     $("savepdf").style.display = t && /\.pdf$/i.test(t.url.split(/[?#]/)[0]) ? "flex" : "none";
     $("home").classList.toggle("sel", !!S.home && S.home_view !== "downloads");
     $("dl").classList.toggle("sel", !!S.home && S.home_view === "downloads");

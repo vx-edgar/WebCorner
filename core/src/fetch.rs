@@ -130,6 +130,19 @@ fn fetch_part(agent: &ureq::Agent, url: &str, path: &Path, p: Part, ranges: bool
 }
 
 
+/// One plain GET saved to `path` (through a temporary file, so a broken fetch leaves nothing behind).
+pub fn get_file(url: &str, path: &Path) -> Result<(), String> {
+    let mut res = agent().get(url).call().map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("{url}: HTTP {}", res.status()));
+    }
+    let tmp = path.with_extension("part");
+    let mut f = File::create(&tmp).map_err(|e| e.to_string())?;
+    std::io::copy(&mut res.body_mut().as_reader(), &mut f).map_err(|e| e.to_string())?;
+    drop(f);
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

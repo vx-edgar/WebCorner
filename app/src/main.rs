@@ -8,6 +8,7 @@ mod platform;
 mod tabs;
 mod torrents;
 mod units;
+mod videos;
 mod widget;
 
 use drift_core::commands::{self, Command};
@@ -45,6 +46,10 @@ pub enum UserEvent {
     /// macOS page zoom keys: 1 in, -1 out, 0 reset.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Zoom(TabId, i32),
+    /// yt-dlp's answer for a page: the title and qualities, or an error (JSON for chrome.html).
+    VideoFormats(String),
+    /// A video download stopped (done, paused or failed).
+    VideoEnded,
     /// macOS: content-blocker JSON built off the main thread, ready to compile.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     ContentRules(Vec<String>),
@@ -82,6 +87,7 @@ pub struct App {
     last_monitor_check: Instant,
     downloads: downloads::Downloads,
     torrents: torrents::Torrents,
+    videos: videos::Videos,
     last_downloads_ui: Instant,
     mods: tao::keyboard::ModifiersState,
     /// The address box dropped below a tab, while it's open.
@@ -146,6 +152,7 @@ impl App {
 
     fn refresh_downloads(&mut self) {
         let mut rows: Vec<serde_json::Value> = serde_json::from_str(&self.downloads.ui_json()).unwrap_or_default();
+        rows.extend(self.videos.rows());
         rows.extend(self.torrents.rows());
         let json = serde_json::Value::Array(rows).to_string();
         let _ = self.chrome.evaluate_script(&format!("renderDownloads({json})"));
@@ -154,7 +161,7 @@ impl App {
     }
 
     fn sync_widget(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let n = self.downloads.active() + self.torrents.active();
+        let n = self.downloads.active() + self.torrents.active() + self.videos.active();
         if n == 0 {
             self.widget = None;
             self.widget_closed = false; // the next download shows it again
@@ -427,6 +434,20 @@ impl App {
             }
             Command::DownloadPause { id } | Command::DownloadResume { id } | Command::DownloadRemove { id } | Command::DownloadOpen { id } | Command::DownloadShow { id } => {
                 let t = torrents::Torrents::owns(id);
+                if videos::Videos::owns(id) {
+                    match c {
+                        Command::DownloadPause { .. } => self.videos.pause(id),
+                        Command::DownloadResume { .. } => self.videos.resume(id),
+                        Command::DownloadRemove { .. } => self.videos.remove(id),
+                        _ => {
+                            if let Some(p) = self.videos.path(id) {
+                                downloads::open(&p, matches!(c, Command::DownloadShow { .. }));
+                            }
+                        }
+                    }
+                    self.refresh_downloads();
+                    return;
+                }
                 match c {
                     Command::DownloadPause { .. } if t => self.torrents.pause(id),
                     Command::DownloadResume { .. } if t => self.torrents.resume(id),
@@ -456,6 +477,11 @@ impl App {
                 let name = url::Url::parse(&url).ok().and_then(|u| u.path_segments()?.next_back().filter(|n| !n.is_empty()).map(percent_decode)).unwrap_or_else(|| "download".into());
                 if torrents::is_torrent(&url, &name) {
                     self.add_torrent(&url);
+                } else if (url.starts_with("http://") || url.starts_with("https://")) && !name.contains('.') {
+                    // A page, not a file (a YouTube link...): its video, in the best quality.
+                    let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+                    self.videos.start(&url, 0, dir);
+                    self.refresh_downloads();
                 } else if url.starts_with("http://") || url.starts_with("https://") {
                     if let Some(path) = self.ask_save_path(&name) {
                         let tab = self.session.active_tab().map(|(_, t)| t).unwrap_or_default();
@@ -463,6 +489,19 @@ impl App {
                         self.refresh_downloads();
                     }
                 }
+                return;
+            }
+            Command::FindVideo { tab } => {
+                if let Some(t) = s.pads.iter().flat_map(|p| &p.tabs).find(|t| t.id == tab) {
+                    self.videos.find(t.url.clone());
+                }
+                return;
+            }
+            Command::GrabVideo { url, height } => {
+                let dir = s.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+                self.videos.start(&url, height, dir);
+                self.refresh_downloads();
+                let _ = self.chrome.evaluate_script("showDownloads()");
                 return;
             }
             Command::OpenTorrentFile => {
@@ -749,6 +788,10 @@ impl App {
                 self.downloads.save();
                 self.refresh_downloads();
             }
+            UserEvent::VideoFormats(json) => {
+                let _ = self.chrome.evaluate_script(&format!("videoFormats({json})"));
+            }
+            UserEvent::VideoEnded => self.refresh_downloads(),
             UserEvent::OpenPdf(path) => {
                 let Some(pad) = self.session.selected_pad else { return };
                 if self.session.new_pdf_tab(pad, &path).is_some() {
@@ -873,7 +916,7 @@ impl App {
             self.last_monitor_check = Instant::now();
             self.check_monitors(target);
         }
-        if (self.downloads.running() || self.torrents.active() > 0) && self.last_downloads_ui.elapsed() >= Duration::from_millis(500) {
+        if (self.downloads.running() || self.torrents.active() > 0 || self.videos.active() > 0) && self.last_downloads_ui.elapsed() >= Duration::from_millis(500) {
             self.refresh_downloads();
             if self.last_monitor_check.elapsed() < Duration::from_millis(40) {
                 self.downloads.save(); // about once a second: progress survives a crash
@@ -1016,8 +1059,9 @@ fn main() -> wry::Result<()> {
         proxy,
         last_monitor_check: Instant::now(),
         zoom: Default::default(),
-        downloads: downloads::Downloads::load(data.join("downloads.json"), proxy_dl),
+        downloads: downloads::Downloads::load(data.join("downloads.json"), proxy_dl.clone()),
         torrents: torrents::Torrents::load(data.join("torrents")),
+        videos: videos::Videos::new(data.join("tools"), proxy_dl.clone()),
         last_downloads_ui: Instant::now(),
         mods: Default::default(),
         addr_view: None,

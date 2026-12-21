@@ -52,6 +52,10 @@ pub enum Command {
     ShowDownloads,
     /// From the Downloads page: a web link, magnet link or .torrent URL.
     AddDownload { url: String },
+    /// Look for a video on the tab's page (answered with its qualities).
+    FindVideo { tab: TabId },
+    /// Download the video on `url`, up to `height` lines (0 = best).
+    GrabVideo { url: String, height: u32 },
     /// Pick a .torrent file on disk.
     OpenTorrentFile,
     /// Where new downloads go.
