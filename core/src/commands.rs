@@ -15,7 +15,7 @@ pub enum Command {
     SelectTab { pad: PadId, tab: TabId },
     /// From the address bar: a site or a search, loaded in `tab`.
     Navigate { tab: TabId, url: String },
-    /// Ctrl+1..9 / Shift+1..9, like Chrome: 1-8 pick that one, 9 the last.
+    /// Ctrl+1..9 / Alt+1..9, like Chrome: 1-8 pick that one, 9 the last.
     SelectTabIndex { n: usize },
     SelectPadIndex { n: usize },
     SetShields { pad: PadId, on: bool },
