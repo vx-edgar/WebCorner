@@ -105,16 +105,18 @@
     color:var(--fg); padding:0 10px; outline:none; user-select:text; font:inherit; }
   #bar.editing #tabs { display:none; } #bar.editing #addr { display:block; }
   .tab.pinned { min-width:0; max-width:none; padding:0 9px; font-weight:600; }
-  .tab.pinned.named { flex:none; max-width:70%; font-weight:500; gap:6px; }
+  .tab.pinned.named { flex:none; max-width:max(90px, calc(100% - var(--others, 0) * 36px)); font-weight:500; gap:6px; }
   .tab.hid { display:none; }
   /* Horizontal tabs: the active tab shows its whole title; the others shrink, down to their icon. */
   body:not(.vtabs) .tab:not(.pinned) { min-width:28px; }
-  body:not(.vtabs) .tab:not(.sel):not(:hover) .x { display:none; }
+  /* Other tabs show just their icon, never a close button on top of it (close: middle-click or right-click). */
+  body:not(.vtabs) .tab:not(.sel) .x { display:none; }
   /* The active tab shows its whole title; it's cut only when the bar can't fit it next to the icons. */
   /* The active tab never shrinks: the other tabs scroll instead. */
-  body:not(.vtabs) .tab.sel:not(.pinned) { flex:none; min-width:0; max-width:70%; }
+  body:not(.vtabs) .tab.sel:not(.pinned) { flex:none; min-width:0; max-width:max(90px, calc(100% - var(--others, 0) * 36px)); }
   body:not(.vtabs) .tab:not(.sel):not(.pinned):not(.nofav) > span:not(.badge):not(.fav) { display:none; }
-  body:not(.vtabs) .tab:not(.sel):not(.pinned) { flex:none; width:28px; padding:0 6px; justify-content:center; overflow:hidden; }
+  body:not(.vtabs) .tab:not(.sel):not(.pinned) { flex:none; width:34px; padding:0; justify-content:center; overflow:hidden; }
+  body:not(.vtabs) .tab:not(.sel):hover { background:var(--surf2); }
   .tab.asleep { opacity:.45; font-style:italic; }
   .tab.drop { box-shadow:inset 0 0 0 2px var(--dim); }
   .grp { display:flex; align-items:center; height:22px; padding:0 8px; border-radius:11px; color:#111; font-size:11px;
@@ -246,6 +248,7 @@
 <div class="menu" id="tabmenu">
   <button id="addacct">Add another account</button>
   <button id="rmacct">Remove this account</button>
+  <button id="closetab">Close tab</button>
   <button id="pintab">Pin tab</button>
   <button id="splittab">Open in split view</button>
   <button id="sleeptab">Hibernate tab (Ctrl+H)</button>
@@ -583,6 +586,7 @@
   function renderTabMenu(p) {
     const t = menuTab;
     $("pintab").textContent = t.pinned ? "Unpin tab" : "Pin tab";
+    $("closetab").style.display = t.account ? "none" : "block"; // an account tab has its own Remove
     $("addacct").style.display = p.comms && glyph(t.url) ? "block" : "none";
     $("rmacct").style.display = p.comms && t.account ? "block" : "none";
     const inSplit = p.panes.includes(t.id);
@@ -599,6 +603,7 @@
     $("ungroup").style.display = t.group ? "block" : "none";
     $("newgroup").value = "";
   }
+  $("closetab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "close_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
   $("home").onclick = () => send({ cmd: "home" });
   // Home dashboard: one box per pad with its tabs; a number for unread messages, a dot for a
@@ -836,6 +841,8 @@
     $("stay").classList.toggle("on", S.stay);
     const p = cur();
     $("tabs").replaceChildren(...(p && !S.home ? tabRow(p) : []));
+    // The open tab gets the room the other tabs' icons don't need.
+    $("tabs").style.setProperty("--others", $("tabs").querySelectorAll(".tab:not(.sel):not(.hid)").length);
     $("tabs").querySelector(".tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
     $("login").className = S.open_at_login ? "chk" : "";
