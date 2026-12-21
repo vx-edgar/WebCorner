@@ -57,11 +57,13 @@ pub struct Settings {
     /// Whole-panel opacity in percent, 30..=100.
     pub opacity: u8,
     pub material: Material,
+    /// A cloud-synced folder that carries pads, tabs and settings to the user's other computers.
+    pub sync_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto, sync_dir: None }
     }
 }
 

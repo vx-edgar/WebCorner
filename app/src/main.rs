@@ -86,8 +86,20 @@ pub struct App {
     widget_closed: bool,
     /// Latest downloads list for the widget, not yet shown.
     widget_json: Option<String>,
+    /// What this computer last wrote to or took from the sync folder (`sync::fingerprint`).
+    sync_last: String,
+    sync_mtime: Option<std::time::SystemTime>,
+    last_sync_check: Instant,
     /// macOS page zoom per tab, for this run only.
     zoom: std::collections::HashMap<TabId, f64>,
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn sync_mtime(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(dir.join(drift_core::sync::FILE)).and_then(|m| m.modified()).ok()
 }
 
 fn data_dir() -> PathBuf {
@@ -256,6 +268,67 @@ impl App {
             eprintln!("webpad: could not save session: {e}");
         }
         self.dirty_since = None;
+        self.sync_push();
+    }
+
+    fn sync_push(&mut self) {
+        let Some(dir) = self.session.settings.sync_dir.clone() else { return };
+        let fp = drift_core::sync::fingerprint(&self.session);
+        if fp == self.sync_last {
+            return;
+        }
+        match drift_core::sync::write(&dir, &self.session, epoch_ms()) {
+            Ok(()) => {
+                self.sync_last = fp;
+                self.sync_mtime = sync_mtime(&dir);
+            }
+            Err(e) => eprintln!("webpad: could not write to sync folder {}: {e}", dir.display()),
+        }
+    }
+
+    /// Take what another computer wrote to the sync folder since we last looked.
+    fn sync_pull(&mut self) {
+        let Some(dir) = self.session.settings.sync_dir.clone() else { return };
+        let m = sync_mtime(&dir);
+        if m.is_none() || m == self.sync_mtime {
+            return;
+        }
+        self.sync_mtime = m;
+        let Some(shared) = drift_core::sync::read(&dir) else { return }; // mid-download by the cloud drive: next look
+        let fp = drift_core::sync::fingerprint(&shared.session);
+        if fp == self.sync_last {
+            return;
+        }
+        if self.dirty_since.is_some() && drift_core::sync::fingerprint(&self.session) != self.sync_last {
+            let _ = drift_core::sync::backup(&dir, &self.session, epoch_ms()); // both changed: keep ours aside
+        }
+        drift_core::sync::adopt(&mut self.session, shared.session);
+        self.sync_last = fp;
+        if let Err(e) = session::save(&self.session_path, &self.session) {
+            eprintln!("webpad: could not save session: {e}");
+        }
+        self.dirty_since = None;
+        platform::set_opacity(&self.window, self.session.settings.opacity.clamp(30, 100) as f64 / 100.0);
+        self.relayout();
+        self.sync_tabs();
+        self.refresh_ui();
+    }
+
+    /// Start syncing through a folder. If another computer already syncs there, take its setup
+    /// (this computer's is copied into that folder first); otherwise this computer's goes there.
+    fn choose_sync_folder(&mut self) {
+        let Some(dir) = rfd::FileDialog::new().set_title("Pick a folder in iCloud Drive, OneDrive or Dropbox").pick_folder() else { return };
+        self.session.settings.sync_dir = Some(dir.clone());
+        self.sync_mtime = None;
+        if drift_core::sync::read(&dir).is_some() {
+            let _ = drift_core::sync::backup(&dir, &self.session, epoch_ms());
+            self.sync_last = String::new();
+            self.sync_pull();
+        } else {
+            self.sync_last = String::new();
+        }
+        self.mark_dirty();
+        self.refresh_ui();
     }
 
     /// Size the window and its views from the settings; position it for the current slide progress.
@@ -436,6 +509,11 @@ impl App {
                 }
                 return;
             }
+            Command::ChooseSyncFolder => {
+                self.choose_sync_folder();
+                return;
+            }
+            Command::StopSync => s.settings.sync_dir = None,
             Command::Quit => {
                 self.save_now();
                 *flow = ControlFlow::Exit;
@@ -669,6 +747,10 @@ impl App {
             }
         }
         self.sync_widget(target);
+        if self.last_sync_check.elapsed() >= Duration::from_secs(2) {
+            self.last_sync_check = Instant::now();
+            self.sync_pull();
+        }
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
             self.save_now();
         }
@@ -809,7 +891,11 @@ fn main() -> wry::Result<()> {
         widget: None,
         widget_closed: false,
         widget_json: None,
+        sync_last: String::new(),
+        sync_mtime: None,
+        last_sync_check: Instant::now(),
     };
+    app.sync_last = drift_core::sync::fingerprint(&app.session);
     app.refresh_downloads();
     app.sync_tabs();
     app.refresh_ui();

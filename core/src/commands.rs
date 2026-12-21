@@ -44,6 +44,8 @@ pub enum Command {
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
     SetOpacity { percent: u8 },
+    ChooseSyncFolder,
+    StopSync,
     PinTab { pad: PadId, tab: TabId, on: bool },
     /// `group: null` takes the tab out of its group.
     SetTabGroup { pad: PadId, tab: TabId, group: Option<String> },
@@ -120,7 +122,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]

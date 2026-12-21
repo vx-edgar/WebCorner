@@ -132,7 +132,9 @@
   <div class="lbl">Opacity</div>
   <input type="range" id="opacity" min="30" max="100" step="5">
   <button id="vtabs">Vertical tabs</button>
-  <button id="login">Open at login</button><hr>
+  <button id="login">Open at login</button>
+  <button id="sync">Sync with my other computers…</button>
+  <button id="nosync">Stop syncing</button><hr>
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div></div>
@@ -394,6 +396,8 @@
   $("dl").onclick = () => openMenu($("dlmenu"), $("dl"));
   $("savepdf").onclick = () => send({ cmd: "save_pdf" });
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
+  $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
+  $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
   $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
 
   window.render = state => {
@@ -412,6 +416,9 @@
     $("tabs").replaceChildren(...(p ? tabRow(p) : []));
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
     $("login").className = S.open_at_login ? "chk" : "";
+    $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
+    $("sync").className = S.sync ? "chk" : "";
+    $("nosync").style.display = S.sync ? "" : "none";
     if (document.activeElement !== $("opacity")) $("opacity").value = S.opacity;
     const t = p && p.tabs.find(x => x.id === p.selected_tab);
     if (document.activeElement !== $("addr")) $("addr").value = S.vertical_tabs && t ? t.url : "";
