@@ -424,6 +424,12 @@ impl App {
             Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
             Command::CommsHome { pad } => s.show_comms_home(pad),
+            Command::SplitAdd { pad, tab } => {
+                s.split_add(pad, tab);
+            }
+            Command::SplitRemove { pad, tab } => s.split_remove(pad, tab),
+            Command::SplitClear { pad } => s.split_clear(pad),
+            Command::SetSplitRows { pad, on } => s.set_split_rows(pad, on),
             Command::SelectTabIndex { n } => {
                 let Some(p) = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id)) else { return };
                 let Some(i) = commands::nth_index(n, p.tabs.len()) else { return };
@@ -561,9 +567,7 @@ impl App {
                 } else if let Some(b) = editing_message(&body) {
                     self.editing = b;
                 } else if let Some(open) = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("menu")?.as_bool()) {
-                    if let Some(v) = self.tabs.active(&self.session) {
-                        let _ = v.set_visible(!open);
-                    }
+                    self.tabs.set_panes_visible(&self.session, !open);
                 }
             }
             UserEvent::PageEditing(b) => self.editing = b,

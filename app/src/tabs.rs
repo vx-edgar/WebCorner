@@ -144,16 +144,26 @@ impl Tabs {
         let open: std::collections::HashSet<TabId> = s.pads.iter().flat_map(|p| p.tabs.iter().filter(|t| !t.asleep).map(|t| t.id)).collect();
         self.views.retain(|id, _| open.contains(id));
 
-        let active = s.active_tab().map(|(_, t)| t);
+        // The active pad's panes (one tab, or up to 3 in split view) and where each goes.
+        let shown: HashMap<TabId, Rect> = s
+            .pads
+            .iter()
+            .find(|p| Some(p.id) == s.selected_pad)
+            .map(|p| {
+                let panes = p.panes();
+                panes.iter().copied().zip(drift_core::layout::split_rects(content, panes.len(), p.split_rows)).collect()
+            })
+            .unwrap_or_default();
         for pad in &s.pads {
             // Comms keeps every messenger running, so unread counts and notifications stay live.
-            let live: Vec<TabId> = if pad.comms { pad.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect() } else { pad.selected_tab.into_iter().collect() };
+            let live: Vec<TabId> = if pad.comms { pad.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect() } else { pad.panes() };
             for sel in live {
             if self.views.contains_key(&sel) {
                 continue;
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
-            match build_view(window, ctx.builder(pad.id), pad, tab.id, &tab.url, content, Some(sel) == active, proxy) {
+            let at = shown.get(&sel).copied();
+            match build_view(window, ctx.builder(pad.id), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }
@@ -162,11 +172,21 @@ impl Tabs {
             }
         }
         for (id, v) in &self.views {
-            let on = Some(*id) == active;
-            if on {
-                let _ = v.set_bounds(crate::units::bounds(content));
+            let at = shown.get(id);
+            if let Some(r) = at {
+                let _ = v.set_bounds(crate::units::bounds(*r));
             }
-            let _ = v.set_visible(on);
+            let _ = v.set_visible(at.is_some());
+        }
+    }
+
+    /// Hide or show the active pad's panes (a menu opens over them).
+    pub fn set_panes_visible(&self, s: &Session, on: bool) {
+        let Some(p) = s.pads.iter().find(|p| Some(p.id) == s.selected_pad) else { return };
+        for t in p.panes() {
+            if let Some(v) = self.views.get(&t) {
+                let _ = v.set_visible(on);
+            }
         }
     }
 }

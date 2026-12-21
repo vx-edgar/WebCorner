@@ -29,6 +29,7 @@
   .badge { position:absolute; top:-4px; right:-4px; min-width:16px; height:16px; padding:0 4px; box-sizing:border-box; border-radius:8px;
     background:#e5484d; color:#fff; font-size:10px; font-weight:700; line-height:16px; text-align:center; text-transform:none; }
   .tab .badge { position:static; flex:none; }
+  .tab.pane { box-shadow:inset 0 -2px 0 var(--acc); }
   .tab.home svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
   #empty.dash { overflow-y:auto; color:var(--fg); text-align:left; padding:0 0 16px; }
   .dhero { text-align:center; padding:26px 0 10px; } .dnum { font-size:44px; font-weight:700; } .dsub { color:var(--dim); }
@@ -125,6 +126,8 @@
   <button id="fold" title="Collapse tabs to icons"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <input id="addr" spellcheck="false" placeholder="Search or enter address">
   <button class="icon" id="newtab" title="New tab"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
+  <button class="icon" id="splitdir" title="Split view: side by side or stacked"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM12 5v14"/></svg></button>
+  <button class="icon" id="splitx" title="Close split view"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9 10l6 6M15 10l-6 6"/></svg></button>
   <button class="icon" id="savepdf" title="Download this PDF"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
   <button class="icon" id="shield" title="Shields for this pad"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg></button>
   <button class="icon" id="bell" title="Notifications for this pad"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg></button>
@@ -152,6 +155,7 @@
 <div class="menu" id="padmenu"><button id="rmpad">Remove pad</button></div>
 <div class="menu" id="tabmenu">
   <button id="pintab">Pin tab</button>
+  <button id="splittab">Open in split view</button>
   <button id="sleeptab">Hibernate tab (Ctrl+H)</button>
   <hr><div class="lbl">Group</div>
   <div id="groups"></div>
@@ -289,7 +293,7 @@
 
   function tabButton(p, t) {
     const b = document.createElement("div");
-    b.className = "tab" + (t.id === p.selected_tab ? " sel" : "");
+    b.className = "tab" + (t.id === p.selected_tab ? " sel" : p.panes.includes(t.id) ? " pane" : "");
     b.title = t.url;
     const label = document.createElement("span");
     label.textContent = t.title || t.url.replace(/^https?:\/\//, "");
@@ -394,6 +398,9 @@
   function renderTabMenu(p) {
     const t = menuTab;
     $("pintab").textContent = t.pinned ? "Unpin tab" : "Pin tab";
+    const inSplit = p.panes.includes(t.id);
+    $("splittab").textContent = inSplit ? "Remove from split view" : "Open in split view";
+    $("splittab").style.display = inSplit ? (p.panes.length > 1 ? "block" : "none") : (p.panes.length < 3 ? "block" : "none");
     const names = [...new Set(p.tabs.map(x => x.group).filter(Boolean))];
     $("groups").replaceChildren(...names.map(g => {
       const b = document.createElement("button");
@@ -405,6 +412,9 @@
     $("newgroup").value = "";
   }
   $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
+  $("splittab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: p.panes.includes(menuTab.id) ? "split_remove" : "split_add", pad: p.id, tab: menuTab.id }); closeMenus(); };
+  $("splitdir").onclick = () => { const p = cur(); if (p) send({ cmd: "set_split_rows", pad: p.id, on: !p.split_rows }); };
+  $("splitx").onclick = () => { const p = cur(); if (p) send({ cmd: "split_clear", pad: p.id }); };
   $("sleeptab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "hibernate_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("ungroup").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: null }); closeMenus(); };
   $("newgroup").onkeydown = e => {
@@ -477,6 +487,9 @@
     $("shield").classList.toggle("on", !!(p && p.shields));
     $("bell").classList.toggle("on", !!(p && p.notifications));
     for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p ? "visible" : "hidden";
+    const split = !!(p && p.panes.length > 1);
+    $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
+    if (split) $("splitdir").firstChild.innerHTML = p.split_rows ? '<path d="M4 5h16v14H4zM4 12h16"/>' : '<path d="M4 5h16v14H4zM12 5v14"/>';
     $("savepdf").style.display = t && /\.pdf$/i.test(t.url.split(/[?#]/)[0]) ? "flex" : "none";
     const dash = !!(p && p.comms && !p.selected_tab);
     $("empty").classList.toggle("dash", dash);

@@ -24,6 +24,10 @@ pub enum Command {
     CloseTab { pad: PadId, tab: TabId },
     SelectTab { pad: PadId, tab: TabId },
     CommsHome { pad: PadId },
+    SplitAdd { pad: PadId, tab: TabId },
+    SplitRemove { pad: PadId, tab: TabId },
+    SplitClear { pad: PadId },
+    SetSplitRows { pad: PadId, on: bool },
     /// From the address bar: a site or a search, loaded in `tab`.
     Navigate { tab: TabId, url: String },
     /// Ctrl+1..9 / Alt+1..9, like Chrome: 1-8 pick that one, 9 the last.
@@ -118,6 +122,8 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "favicon": host.map(|h| format!("https://{h}/favicon.ico")),
                 "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
                 "comms": p.comms,
+                "panes": p.panes(),
+                "split_rows": p.split_rows,
                 "unread": p.tabs.iter().map(|t| crate::session::unread(&t.title)).sum::<u32>(),
                 "selected_tab": p.selected_tab,
             })

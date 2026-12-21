@@ -94,6 +94,10 @@ pub struct Pad {
     pub selected_tab: Option<TabId>,
     /// The permanent Comms pad: messengers' web apps as tabs. It can't be removed.
     pub comms: bool,
+    /// Tabs shown beside the selected one in split view (at most 2 more).
+    pub split: Vec<TabId>,
+    /// Split panes stacked top to bottom instead of side by side.
+    pub split_rows: bool,
 }
 
 impl Default for Pad {
@@ -107,6 +111,8 @@ impl Default for Pad {
             tabs: Vec::new(),
             selected_tab: None,
             comms: false,
+            split: Vec::new(),
+            split_rows: false,
         }
     }
 }
@@ -179,7 +185,69 @@ pub fn unread(title: &str) -> u32 {
     inner.and_then(|n| n.trim().trim_end_matches('+').parse().ok()).unwrap_or(0)
 }
 
+/// Most tabs split view shows at once.
+pub const MAX_PANES: usize = 3;
+
+impl Pad {
+    /// The tabs on screen: the selected one first, then its split partners that still exist.
+    pub fn panes(&self) -> Vec<TabId> {
+        let Some(sel) = self.selected_tab else { return Vec::new() };
+        let mut out = vec![sel];
+        for t in &self.split {
+            if !out.contains(t) && out.len() < MAX_PANES && self.tabs.iter().any(|x| x.id == *t) {
+                out.push(*t);
+            }
+        }
+        out
+    }
+}
+
 impl Session {
+    /// Show `tab` beside the selected tab. False when split view is already full.
+    pub fn split_add(&mut self, pad: PadId, tab: TabId) -> bool {
+        let Some(p) = self.pad_mut(pad) else { return false };
+        if p.panes().contains(&tab) || !p.tabs.iter().any(|t| t.id == tab) {
+            return true;
+        }
+        if p.selected_tab.is_none() {
+            p.selected_tab = Some(tab);
+        } else if p.panes().len() >= MAX_PANES {
+            return false;
+        } else {
+            p.split.retain(|t| p.tabs.iter().any(|x| x.id == *t));
+            p.split.push(tab);
+        }
+        if let Some(t) = p.tabs.iter_mut().find(|t| t.id == tab) {
+            t.asleep = false;
+        }
+        true
+    }
+
+    /// Take `tab` out of split view (the selected tab hands its place to the next pane).
+    pub fn split_remove(&mut self, pad: PadId, tab: TabId) {
+        let Some(p) = self.pad_mut(pad) else { return };
+        if p.selected_tab == Some(tab) {
+            let next = p.panes().get(1).copied();
+            if let Some(n) = next {
+                p.selected_tab = Some(n);
+            }
+        }
+        p.split.retain(|t| *t != tab);
+    }
+
+    /// Back to one tab.
+    pub fn split_clear(&mut self, pad: PadId) {
+        if let Some(p) = self.pad_mut(pad) {
+            p.split.clear();
+        }
+    }
+
+    pub fn set_split_rows(&mut self, pad: PadId, rows: bool) {
+        if let Some(p) = self.pad_mut(pad) {
+            p.split_rows = rows;
+        }
+    }
+
     /// Add the Comms pad, first, if this session doesn't have it yet.
     pub fn ensure_comms(&mut self) {
         if self.pads.iter().any(|p| p.comms) {
@@ -429,6 +497,33 @@ pub fn save(path: &Path, s: &Session) -> std::io::Result<()> {
     f.sync_all()?;
     drop(f);
     std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn split_view_holds_at_most_three_tabs() {
+        let mut s = Session::default();
+        let pad = s.add_pad("a.com").unwrap();
+        let a = s.pads[0].tabs[0].id;
+        let b = s.new_tab(pad, "b.com").unwrap();
+        let c = s.new_tab(pad, "c.com").unwrap();
+        let d = s.new_tab(pad, "d.com").unwrap();
+        s.select_tab(pad, a);
+        assert!(s.split_add(pad, b));
+        assert!(s.split_add(pad, c));
+        assert!(!s.split_add(pad, d), "a fourth pane is refused");
+        assert_eq!(s.pads[0].panes(), vec![a, b, c]);
+        s.close_tab(pad, b);
+        assert_eq!(s.pads[0].panes(), vec![a, c], "closed tabs leave the split");
+        s.split_remove(pad, a);
+        assert_eq!(s.pads[0].panes(), vec![c], "removing the main pane promotes the next");
+        s.split_add(pad, d);
+        s.split_clear(pad);
+        assert_eq!(s.pads[0].panes(), vec![c]);
+    }
 }
 
 #[cfg(test)]
