@@ -292,7 +292,11 @@ fn build_view(
                 NewWindowResponse::Deny
             }
         })
-        .with_drag_drop_handler(pdf_drop_handler(proxy.clone()))
+        // Comms: a dropped file (PDFs too) goes to the chat, not into a WebPad tab.
+        .with_drag_drop_handler({
+            let pdfs = pdf_drop_handler(proxy.clone());
+            move |e| !comms && pdfs(e)
+        })
         .with_download_completed_handler({
             let p = proxy.clone();
             move |_url, path, ok| {
