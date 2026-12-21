@@ -28,6 +28,8 @@ pub enum UserEvent {
     Notify { tab: TabId, title: String, body: String },
     NotificationClicked(TabId),
     LoadUrl(TabId, String),
+    /// A local PDF to read in a new tab of the current pad.
+    OpenPdf(PathBuf),
     /// macOS page zoom keys: 1 in, -1 out, 0 reset.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Zoom(TabId, i32),
@@ -285,6 +287,16 @@ impl App {
                     let _ = v.load_url(&url);
                 }
             }
+            UserEvent::OpenPdf(path) => {
+                let Some(pad) = self.session.selected_pad else { return };
+                if self.session.new_pdf_tab(pad, &path).is_some() {
+                    let now = self.now_ms();
+                    self.reveal.show_now(now);
+                    self.sync_tabs();
+                    self.refresh_ui();
+                    self.mark_dirty();
+                }
+            }
             UserEvent::Zoom(tab, dir) => {
                 let z = self.zoom.entry(tab).or_insert(1.0);
                 *z = commands::zoom_step(*z, dir);
@@ -468,6 +480,7 @@ fn main() -> wry::Result<()> {
     let chrome = WebViewBuilder::new()
         .with_html(include_str!("../assets/chrome.html"))
         .with_initialization_script(include_str!("../assets/keys.js"))
+        .with_drag_drop_handler(tabs::pdf_drop_handler(proxy.clone()))
         .with_transparent(true)
         .with_bounds(units::bounds(Rect { x: 0, y: 0, w: shown.w, h: shown.h }))
         .with_ipc_handler(move |req| {

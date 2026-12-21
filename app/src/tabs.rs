@@ -70,6 +70,23 @@ impl PadContexts {
     }
 }
 
+pub fn is_pdf(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+/// PDF files dropped on the panel open in a tab; anything else is left to the view.
+pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDropEvent) -> bool {
+    move |e| match e {
+        wry::DragDropEvent::Drop { paths, .. } if paths.iter().any(|p| is_pdf(p)) => {
+            for p in paths.into_iter().filter(|p| is_pdf(p)) {
+                let _ = proxy.send_event(UserEvent::OpenPdf(p));
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
     let dir = directories::UserDirs::new()?.download_dir()?.to_path_buf();
     let name = suggested
@@ -229,6 +246,18 @@ fn build_view(
             } else {
                 let _ = p_new.send_event(UserEvent::NewTab(pad, url));
                 NewWindowResponse::Deny
+            }
+        })
+        .with_drag_drop_handler(pdf_drop_handler(proxy.clone()))
+        .with_download_completed_handler({
+            let p = proxy.clone();
+            move |_url, path, ok| {
+                // PDFs a site sends as downloads still get read here: saved to Downloads, then opened in a tab.
+                if let (true, Some(path)) = (ok, path) {
+                    if is_pdf(&path) {
+                        let _ = p.send_event(UserEvent::OpenPdf(path));
+                    }
+                }
             }
         })
         .with_download_started_handler(|url, path| match download_target(&url, path) {

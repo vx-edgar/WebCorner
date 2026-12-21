@@ -207,6 +207,18 @@ impl Session {
         Some(id)
     }
 
+    /// A tab showing a local PDF (a downloaded or dropped file). Other files are refused.
+    pub fn new_pdf_tab(&mut self, pad: PadId, path: &Path) -> Option<TabId> {
+        let is_pdf = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        let url = url::Url::from_file_path(path).ok().filter(|_| is_pdf)?.to_string();
+        let p = self.pad_mut(pad)?;
+        let tab = new_tab_at(url);
+        let id = tab.id;
+        p.tabs.push(tab);
+        p.selected_tab = Some(id);
+        Some(id)
+    }
+
     pub fn close_tab(&mut self, pad: PadId, tab: TabId) {
         let Some(p) = self.pad_mut(pad) else { return };
         let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
@@ -347,6 +359,19 @@ mod tests {
     fn tab_order(s: &Session, pad: PadId) -> Vec<String> {
         let p = s.pads.iter().find(|p| p.id == pad).unwrap();
         p.tabs.iter().map(|t| format!("{}{}{}", t.url.trim_start_matches("https://").trim_end_matches(".com/"), if t.pinned { "*" } else { "" }, t.group.as_deref().map(|g| format!("@{g}")).unwrap_or_default())).collect()
+    }
+
+    #[test]
+    fn pdf_tabs_only_for_absolute_pdf_paths() {
+        let mut s = Session::default();
+        let pad = s.add_pad("a.com").unwrap();
+        let dir = std::env::temp_dir();
+        let t = s.new_pdf_tab(pad, &dir.join("Report Q4.PDF")).unwrap();
+        let url = &s.pads[0].tabs.iter().find(|x| x.id == t).unwrap().url;
+        assert!(url.starts_with("file://") && url.ends_with("Report%20Q4.PDF"), "{url}");
+        assert_eq!(s.pads[0].selected_tab, Some(t));
+        assert_eq!(s.new_pdf_tab(pad, &dir.join("run.exe")), None);
+        assert_eq!(s.new_pdf_tab(pad, Path::new("relative.pdf")), None);
     }
 
     #[test]
