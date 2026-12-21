@@ -158,3 +158,33 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     });
     found.map_or(m, |s| flip(s.visibleFrame()))
 }
+
+/// Start Drift at login with a LaunchAgent pointing at this binary. Skipped when run from the
+/// disk image, so it never points at a /Volumes path that goes away.
+pub fn set_open_at_login(on: bool) {
+    let (Some(home), Ok(exe)) = (std::env::var_os("HOME"), std::env::current_exe()) else { return };
+    let plist = std::path::Path::new(&home).join("Library/LaunchAgents/app.drift.browser.plist");
+    if !on {
+        let _ = std::fs::remove_file(&plist);
+        return;
+    }
+    let exe = exe.to_string_lossy();
+    if exe.starts_with("/Volumes/") {
+        return;
+    }
+    let esc = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let body = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>app.drift.browser</string>
+<key>ProgramArguments</key><array><string>{esc}</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+"#
+    );
+    if let Some(dir) = plist.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&plist, body);
+}

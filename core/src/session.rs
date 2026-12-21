@@ -48,12 +48,14 @@ pub struct Settings {
     pub edge: Edge,
     pub panel_width: u32,
     pub panel_height: u32,
+    pub vertical_tabs: bool,
+    pub open_at_login: bool,
     pub material: Material,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, material: Material::Auto }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, open_at_login: true, material: Material::Auto }
     }
 }
 
@@ -63,6 +65,10 @@ pub struct Tab {
     pub id: TabId,
     pub url: String,
     pub title: String,
+    /// Pinned tabs come first and can't be closed by accident.
+    pub pinned: bool,
+    /// Tab group name; a group's tabs are kept next to each other.
+    pub group: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -139,7 +145,7 @@ fn neighbour(i: usize, len: usize) -> Option<usize> {
 }
 
 fn new_tab_at(url: String) -> Tab {
-    Tab { id: uuid::Uuid::new_v4(), url, title: String::new() }
+    Tab { id: uuid::Uuid::new_v4(), url, ..Default::default() }
 }
 
 impl Session {
@@ -216,6 +222,41 @@ impl Session {
                 p.selected_tab = Some(tab);
             }
         }
+    }
+
+    /// Pinning moves the tab to the end of the pinned tabs and out of its group;
+    /// unpinning moves it to just after them.
+    pub fn set_tab_pinned(&mut self, pad: PadId, tab: TabId, on: bool) {
+        let Some(p) = self.pad_mut(pad) else { return };
+        let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
+        let mut t = p.tabs.remove(i);
+        t.pinned = on;
+        if on {
+            t.group = None;
+        }
+        let at = p.tabs.iter().take_while(|t| t.pinned).count();
+        p.tabs.insert(at, t);
+    }
+
+    /// Joining a group moves the tab after the group's last tab (a new group goes to the end);
+    /// leaving one moves it just past the group so the group stays together.
+    pub fn set_tab_group(&mut self, pad: PadId, tab: TabId, group: Option<&str>) {
+        let group = group.map(str::trim).filter(|g| !g.is_empty()).map(str::to_string);
+        let Some(p) = self.pad_mut(pad) else { return };
+        let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
+        let mut t = p.tabs.remove(i);
+        let anchor = group.as_ref().or(t.group.as_ref()).cloned();
+        let last = anchor.and_then(|g| p.tabs.iter().rposition(|x| x.group.as_ref() == Some(&g)));
+        let at = match (&group, last) {
+            (_, Some(j)) => j + 1,
+            (Some(_), None) => p.tabs.len(),
+            (None, None) => i,
+        };
+        t.group = group;
+        if t.group.is_some() {
+            t.pinned = false;
+        }
+        p.tabs.insert(at, t);
     }
 
     pub fn set_tab_url(&mut self, tab: TabId, url: &str) {
@@ -301,6 +342,35 @@ mod tests {
         let t1 = s.new_tab(p, "b.com").unwrap();
         let t2 = s.new_tab(p, "c.com").unwrap();
         (s, p, vec![t0, t1, t2])
+    }
+
+    fn tab_order(s: &Session, pad: PadId) -> Vec<String> {
+        let p = s.pads.iter().find(|p| p.id == pad).unwrap();
+        p.tabs.iter().map(|t| format!("{}{}{}", t.url.trim_start_matches("https://").trim_end_matches(".com/"), if t.pinned { "*" } else { "" }, t.group.as_deref().map(|g| format!("@{g}")).unwrap_or_default())).collect()
+    }
+
+    #[test]
+    fn pin_and_group_tabs() {
+        let mut s = Session::default();
+        let pad = s.add_pad("a.com").unwrap();
+        let ids: Vec<TabId> = ["b.com", "c.com", "d.com"].iter().map(|u| s.new_tab(pad, u).unwrap()).collect();
+        let a = s.pads[0].tabs[0].id;
+        s.set_tab_pinned(pad, ids[1], true);
+        assert_eq!(tab_order(&s, pad), ["c*", "a", "b", "d"]);
+        s.set_tab_group(pad, a, Some(" work "));
+        assert_eq!(tab_order(&s, pad), ["c*", "b", "d", "a@work"]);
+        s.set_tab_group(pad, ids[0], Some("work"));
+        assert_eq!(tab_order(&s, pad), ["c*", "d", "a@work", "b@work"]);
+        s.set_tab_group(pad, ids[1], Some("work")); // grouping unpins
+        assert_eq!(tab_order(&s, pad), ["d", "a@work", "b@work", "c@work"]);
+        s.set_tab_group(pad, a, None); // leaves the group, which stays together
+        assert_eq!(tab_order(&s, pad), ["d", "b@work", "c@work", "a"]);
+        s.set_tab_pinned(pad, ids[0], true); // pinning leaves the group
+        assert_eq!(tab_order(&s, pad), ["b*", "d", "c@work", "a"]);
+        s.set_tab_pinned(pad, ids[0], false);
+        assert_eq!(tab_order(&s, pad), ["b", "d", "c@work", "a"]);
+        s.set_tab_group(pad, ids[2], Some("  ")); // blank name = no group
+        assert_eq!(tab_order(&s, pad), ["b", "d", "c@work", "a"]);
     }
 
     #[test]

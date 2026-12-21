@@ -125,3 +125,25 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     let r = mi.rcWork;
     drift_core::layout::Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
 }
+
+/// Start Drift when the user signs in: a value under HKCU\...\Run pointing at this exe.
+pub fn set_open_at_login(on: bool) {
+    use windows::Win32::System::Registry::*;
+    let mut key = HKEY::default();
+    let run = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, run, None, KEY_SET_VALUE, &mut key).is_err() {
+            return;
+        }
+        if on {
+            if let Ok(exe) = std::env::current_exe() {
+                let cmd: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
+                let bytes = std::slice::from_raw_parts(cmd.as_ptr().cast::<u8>(), cmd.len() * 2);
+                let _ = RegSetValueExW(key, w!("Drift"), None, REG_SZ, Some(bytes));
+            }
+        } else {
+            let _ = RegDeleteValueW(key, w!("Drift"));
+        }
+        let _ = RegCloseKey(key);
+    }
+}

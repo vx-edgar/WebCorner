@@ -148,7 +148,8 @@ impl App {
 
     /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
-        layout(self.session.settings.edge, self.win.0, self.win.1).content
+        let st = &self.session.settings;
+        layout(st.edge, self.win.0, self.win.1, st.vertical_tabs).content
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
@@ -190,6 +191,13 @@ impl App {
                 s.settings.edge = edge;
                 self.relayout();
             }
+            Command::PinTab { pad, tab, on } => s.set_tab_pinned(pad, tab, on),
+            Command::SetTabGroup { pad, tab, group } => s.set_tab_group(pad, tab, group.as_deref()),
+            Command::SetOpenAtLogin { on } => {
+                s.settings.open_at_login = on;
+                platform::set_open_at_login(on);
+            }
+            Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
             Command::SetMaterial { material } => {
                 s.settings.material = material;
                 self.material = material::apply(&self.window, material);
@@ -431,6 +439,7 @@ fn main() -> wry::Result<()> {
         .with_position(units::pos(x, y));
     let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
     let applied = material::apply(&window, session.settings.material);
+    let app_open_at_login = session.settings.open_at_login;
 
     let ipc_proxy = proxy.clone();
     let chrome = WebViewBuilder::new()
@@ -443,6 +452,9 @@ fn main() -> wry::Result<()> {
         .build_as_child(&window)?;
 
     notify::init();
+    if !cfg!(debug_assertions) {
+        platform::set_open_at_login(app_open_at_login); // also re-points it if the app moved
+    }
     platform::start_shields(&proxy);
     if std::env::args().any(|a| a == "--test-notify") {
         notify::show(uuid::Uuid::nil(), "Drift", "Drift", "Notifications work.", proxy.clone());

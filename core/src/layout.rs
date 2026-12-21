@@ -32,6 +32,8 @@ pub fn pick_monitor(monitors: &[Rect], current: Rect, panel: Rect, primary: Opti
 
 pub const STRIP_W: i32 = 56;
 pub const TABBAR_H: i32 = 36;
+/// Width of the tab column when tabs are vertical.
+pub const TABCOL_W: i32 = 180;
 /// Chrome margin around the page view where the window can be dragged to resize.
 pub const GRIP: i32 = 5;
 
@@ -42,14 +44,16 @@ pub struct Layout {
 }
 
 /// Pad strip on the side facing the screen edge, tab bar across the rest, content below,
-/// with a GRIP margin on the content's outer side and bottom for resizing.
-pub fn layout(edge: Edge, w: i32, h: i32) -> Layout {
+/// with a GRIP margin on the content's outer side and bottom for resizing. Vertical tabs take
+/// a TABCOL_W column beside the strip, out of the content.
+pub fn layout(edge: Edge, w: i32, h: i32, vertical_tabs: bool) -> Layout {
     let rest_w = (w - STRIP_W).max(0);
-    let (strip_x, rest_x, content_x) = if edge.strip_left() { (0, STRIP_W, STRIP_W) } else { (rest_w, 0, GRIP) };
+    let col = if vertical_tabs { TABCOL_W.min(rest_w) } else { 0 };
+    let (strip_x, rest_x, content_x) = if edge.strip_left() { (0, STRIP_W, STRIP_W + col) } else { (rest_w, 0, GRIP) };
     Layout {
         strip: Rect { x: strip_x, y: 0, w: STRIP_W, h },
         tabbar: Rect { x: rest_x, y: 0, w: rest_w, h: TABBAR_H },
-        content: Rect { x: content_x, y: TABBAR_H, w: (rest_w - GRIP).max(0), h: (h - TABBAR_H - GRIP).max(0) },
+        content: Rect { x: content_x, y: TABBAR_H, w: (rest_w - col - GRIP).max(0), h: (h - TABBAR_H - GRIP).max(0) },
     }
 }
 
@@ -92,13 +96,19 @@ mod tests {
 
     #[test]
     fn layout_puts_strip_on_edge_side() {
-        let l = layout(Edge::Right, 480, 1000);
+        let l = layout(Edge::Right, 480, 1000, false);
         assert_eq!(l.strip, Rect { x: 424, y: 0, w: 56, h: 1000 });
         assert_eq!(l.tabbar, Rect { x: 0, y: 0, w: 424, h: 36 });
         assert_eq!(l.content, Rect { x: 5, y: 36, w: 419, h: 959 });
-        let l = layout(Edge::BottomLeft, 480, 1000);
+        let l = layout(Edge::BottomLeft, 480, 1000, false);
         assert_eq!(l.strip.x, 0);
-        assert_eq!(l.content, Rect { x: 56, y: 36, w: 419, h: 959 });
         assert_eq!(l.tabbar, Rect { x: 56, y: 0, w: 424, h: 36 });
+        assert_eq!(l.content, Rect { x: 56, y: 36, w: 419, h: 959 });
+    }
+
+    #[test]
+    fn vertical_tabs_take_a_column_beside_the_strip() {
+        assert_eq!(layout(Edge::Right, 480, 1000, true).content, Rect { x: 5, y: 36, w: 239, h: 959 });
+        assert_eq!(layout(Edge::Left, 480, 1000, true).content, Rect { x: 236, y: 36, w: 239, h: 959 });
     }
 }

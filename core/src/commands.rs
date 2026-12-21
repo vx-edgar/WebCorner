@@ -21,6 +21,11 @@ pub enum Command {
     Tuck,
     SetEdge { edge: Edge },
     SetMaterial { material: Material },
+    SetVerticalTabs { on: bool },
+    SetOpenAtLogin { on: bool },
+    PinTab { pad: PadId, tab: TabId, on: bool },
+    /// `group: null` takes the tab out of its group.
+    SetTabGroup { pad: PadId, tab: TabId, group: Option<String> },
     Back,
     Forward,
     Reload,
@@ -45,12 +50,12 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "shields": p.shields,
                 "notifications": p.notifications,
                 "favicon": host.map(|h| format!("https://{h}/favicon.ico")),
-                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url})).collect::<Vec<_>>(),
+                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group})).collect::<Vec<_>>(),
                 "selected_tab": p.selected_tab,
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "open_at_login": s.settings.open_at_login }).to_string()
 }
 
 #[cfg(test)]
@@ -72,6 +77,15 @@ mod tests {
     #[test] fn parses_navigate() {
         let id = uuid::Uuid::new_v4();
         assert_eq!(parse(&format!(r#"{{"cmd":"navigate","tab":"{id}","url":"x.com"}}"#)), Some(Command::Navigate { tab: id, url: "x.com".into() }));
+    }
+    #[test] fn parses_vertical_tabs() {
+        assert_eq!(parse(r#"{"cmd":"set_vertical_tabs","on":true}"#), Some(Command::SetVerticalTabs { on: true }));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&ui_state_json(&Session::default(), false, Material::Auto)).unwrap()["vertical_tabs"], false);
+    }
+    #[test] fn parses_pin_and_group() {
+        let (p, t) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        assert_eq!(parse(&format!(r#"{{"cmd":"pin_tab","pad":"{p}","tab":"{t}","on":true}}"#)), Some(Command::PinTab { pad: p, tab: t, on: true }));
+        assert_eq!(parse(&format!(r#"{{"cmd":"set_tab_group","pad":"{p}","tab":"{t}","group":null}}"#)), Some(Command::SetTabGroup { pad: p, tab: t, group: None }));
     }
     #[test] fn parses_tuck_and_stay() {
         assert_eq!(parse(r#"{"cmd":"tuck"}"#), Some(Command::Tuck));

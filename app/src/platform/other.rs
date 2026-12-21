@@ -20,3 +20,4 @@ pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}
 pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     m
 }
+pub fn set_open_at_login(_on: bool) {}

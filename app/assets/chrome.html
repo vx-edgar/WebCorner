@@ -48,6 +48,19 @@
   #addr { display:none; flex:1; min-width:0; height:26px; border-radius:7px; background:#17181b; border:1px solid #3a3e46;
     color:var(--fg); padding:0 10px; outline:none; user-select:text; font:inherit; }
   #bar.editing #tabs { display:none; } #bar.editing #addr { display:block; }
+  .tab.pinned { min-width:0; max-width:none; padding:0 9px; font-weight:600; }
+  .tab.hid { display:none; }
+  .grp { display:flex; align-items:center; height:22px; padding:0 8px; border-radius:11px; color:#111; font-size:11px;
+    font-weight:600; white-space:nowrap; flex:none; cursor:pointer; align-self:center; }
+  .grp.closed { opacity:.6; }
+  /* Vertical tabs: a column beside the strip; the address bar stays in the top bar. */
+  body.vtabs #tabs { position:fixed; top:var(--bar); bottom:5px; width:180px; flex-direction:column; overflow-x:hidden;
+    overflow-y:auto; padding:6px; gap:3px; background:var(--bg2); }
+  body.vtabs.right #tabs { right:var(--strip); } body.vtabs.left #tabs { left:var(--strip); }
+  body.vtabs #bar.editing #tabs { display:flex; }
+  body.vtabs #addr { display:block; }
+  body.vtabs .tab { max-width:none; min-height:28px; }
+  body.vtabs .grp { align-self:flex-start; margin-top:4px; }
   .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
   #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
   .menu #spots button { text-align:center; padding:5px 0; background:#2a2d33; }
@@ -83,9 +96,18 @@
     <button data-edge="bottom_left" title="Bottom-left corner">◣</button><button data-edge="bottom" title="Bottom edge">▼</button><button data-edge="bottom_right" title="Bottom-right corner">◢</button>
   </div>
   <hr><div id="materials"></div><hr>
+  <button id="vtabs">Vertical tabs</button>
+  <button id="login">Open at login</button><hr>
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="padmenu"><button id="rmpad">Remove pad</button></div>
+<div class="menu" id="tabmenu">
+  <button id="pintab">Pin tab</button>
+  <hr><div class="lbl">Group</div>
+  <div id="groups"></div>
+  <input id="newgroup" placeholder="New group name" spellcheck="false">
+  <button id="ungroup">Remove from group</button>
+</div>
 
 <script>
 (() => {
@@ -172,8 +194,10 @@
     $("addr").focus();
     $("addr").select();
   }
-  function hideAddr() { addrTab = null; $("bar").classList.remove("editing"); }
+  function hideAddr() { addrTab = null; $("bar").classList.remove("editing"); render(S); }
   $("addr").onkeydown = e => {
+    const p = cur();
+    if (!addrTab && S.vertical_tabs && p) addrTab = p.selected_tab;
     if (e.key === "Enter" && $("addr").value.trim() && addrTab) { send({ cmd: "navigate", tab: addrTab, url: $("addr").value }); $("addr").blur(); }
     else if (e.key === "Escape") $("addr").blur();
   };
@@ -212,14 +236,66 @@
     x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.onclick = e => { e.stopPropagation(); send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
     b.onclick = () => { if (t.id !== p.selected_tab) send({ cmd: "select_tab", pad: p.id, tab: t.id }); showAddr(t); };
-    b.onauxclick = e => { if (e.button === 1) send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
-    b.append(label, x);
+    b.onauxclick = e => { if (e.button === 1 && !t.pinned) send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
+    b.oncontextmenu = e => { e.preventDefault(); menuTab = t; openMenu($("tabmenu"), b); renderTabMenu(p); };
+    if (t.pinned) {
+      b.classList.add("pinned");
+      label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
+      b.append(label);
+    } else b.append(label, x);
+    if (t.group && collapsed.has(t.group) && t.id !== p.selected_tab) b.classList.add("hid");
     return b;
   }
 
+  // Groups: a coloured chip before each group's tabs; clicking it folds the group (not saved).
+  const collapsed = new Set();
+  const COLORS = ["#6fb3a8", "#e0a96d", "#9fa8f0", "#e58fa8", "#a7d17a", "#d6c56b"];
+  const groupColor = g => COLORS[[...g].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  function groupChip(g) {
+    const c = document.createElement("div");
+    c.className = "grp" + (collapsed.has(g) ? " closed" : "");
+    c.textContent = g;
+    c.style.background = groupColor(g);
+    c.onclick = () => { collapsed.has(g) ? collapsed.delete(g) : collapsed.add(g); render(S); };
+    return c;
+  }
+  function tabRow(p) {
+    const out = [];
+    let prev = null;
+    for (const t of p.tabs) {
+      if (t.group && t.group !== prev) out.push(groupChip(t.group));
+      prev = t.group;
+      out.push(tabButton(p, t));
+    }
+    return out;
+  }
+
+  let menuTab = null;
+  function renderTabMenu(p) {
+    const t = menuTab;
+    $("pintab").textContent = t.pinned ? "Unpin tab" : "Pin tab";
+    const names = [...new Set(p.tabs.map(x => x.group).filter(Boolean))];
+    $("groups").replaceChildren(...names.map(g => {
+      const b = document.createElement("button");
+      b.textContent = (g === t.group ? "✓ " : "") + g;
+      b.onclick = () => { send({ cmd: "set_tab_group", pad: p.id, tab: t.id, group: g }); closeMenus(); };
+      return b;
+    }));
+    $("ungroup").style.display = t.group ? "block" : "none";
+    $("newgroup").value = "";
+  }
+  $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
+  $("ungroup").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: null }); closeMenus(); };
+  $("newgroup").onkeydown = e => {
+    const p = cur(), g = $("newgroup").value.trim();
+    if (e.key === "Enter" && g && p && menuTab) { send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: g }); closeMenus(); $("newgroup").blur(); }
+  };
+  $("login").onclick = () => { send({ cmd: "set_open_at_login", on: !S.open_at_login }); closeMenus(); };
+  $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
+
   window.render = state => {
     S = state;
-    document.body.className = side() + (S.material === "plain" ? "" : " glass");
+    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "");
     renderMaterials();
     document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
     const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };
@@ -228,7 +304,11 @@
     $("pads").replaceChildren(...S.pads.map(padButton));
     $("stay").classList.toggle("on", S.stay);
     const p = cur();
-    $("tabs").replaceChildren(...(p ? p.tabs.map(t => tabButton(p, t)) : []));
+    $("tabs").replaceChildren(...(p ? tabRow(p) : []));
+    $("vtabs").className = S.vertical_tabs ? "chk" : "";
+    $("login").className = S.open_at_login ? "chk" : "";
+    const t = p && p.tabs.find(x => x.id === p.selected_tab);
+    if (document.activeElement !== $("addr")) $("addr").value = S.vertical_tabs && t ? t.url : "";
     $("shield").classList.toggle("on", !!(p && p.shields));
     $("bell").classList.toggle("on", !!(p && p.notifications));
     for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p ? "visible" : "hidden";
