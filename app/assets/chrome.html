@@ -240,7 +240,7 @@
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div></div>
-<div class="menu" id="padmenu"><button id="rmpad">Remove pad</button></div>
+<div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="rmpad">Remove pad</button></div>
 <div id="dividers"></div>
 <div class="menu" id="vidmenu"></div>
 <div class="menu" id="tabmenu">
@@ -368,6 +368,9 @@
   $("bell").onclick = () => { const p = cur(); if (p) send({ cmd: "set_notifications", pad: p.id, on: !p.notifications }); };
   let menuPad = null;
   $("rmpad").onclick = () => { if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
+  $("padname").onkeydown = e => {
+    if (e.key === "Enter" && menuPad && $("padname").value.trim()) { send({ cmd: "rename_pad", pad: menuPad, name: $("padname").value }); closeMenus(); $("padname").blur(); }
+  };
 
   // Clicking a tab opens its address bar: a box dropped below the tab, floating over the page
   // (a small view of its own, since the page view sits above this one). Vertical tabs use the top bar.
@@ -413,8 +416,11 @@
     b.onclick = () => send({ cmd: "select_pad", pad: p.id });
     if (p.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = p.unread > 99 ? "99+" : p.unread; b.appendChild(n); }
     else if (p.tabs.some(t => t.attention)) { const n = document.createElement("span"); n.className = "badge"; n.style.minWidth = "10px"; n.style.height = "10px"; n.style.padding = "0"; b.appendChild(n); }
-    // Comms is permanent: no Remove menu.
-    b.oncontextmenu = e => { e.preventDefault(); if (p.comms) return; menuPad = p.id; openMenu($("padmenu"), b); };
+    // Comms is permanent: it can be renamed but not removed.
+    b.oncontextmenu = e => {
+      e.preventDefault(); menuPad = p.id; $("rmpad").style.display = p.comms ? "none" : "block";
+      openMenu($("padmenu"), b); $("padname").value = p.name; $("padname").focus(); $("padname").select();
+    };
     b.draggable = true;
     b.ondragstart = () => { dragId = p.id; };
     b.ondragover = e => { e.preventDefault(); b.classList.add("drop"); };

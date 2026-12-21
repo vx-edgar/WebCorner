@@ -391,6 +391,14 @@ impl Session {
         Some(id)
     }
 
+    /// Blank names are ignored; long ones are cut to 40 characters.
+    pub fn rename_pad(&mut self, id: PadId, name: &str) {
+        let name: String = name.trim().chars().take(40).collect();
+        if let Some(p) = self.pad_mut(id).filter(|_| !name.is_empty()) {
+            p.name = name;
+        }
+    }
+
     pub fn remove_pad(&mut self, id: PadId) {
         let Some(i) = self.pads.iter().position(|p| p.id == id && !p.comms) else { return };
         self.pads.remove(i);
@@ -747,6 +755,16 @@ mod tests {
     fn tab_order(s: &Session, pad: PadId) -> Vec<String> {
         let p = s.pads.iter().find(|p| p.id == pad).unwrap();
         p.tabs.iter().map(|t| format!("{}{}{}", t.url.trim_start_matches("https://").trim_end_matches(".com/"), if t.pinned { "*" } else { "" }, t.group.as_deref().map(|g| format!("@{g}")).unwrap_or_default())).collect()
+    }
+
+    #[test]
+    fn pads_rename_but_never_to_blank() {
+        let (mut s, p, _) = three_tabs();
+        s.rename_pad(p, "  Work stuff  ");
+        s.rename_pad(p, "   ");
+        assert_eq!(s.pads[0].name, "Work stuff");
+        s.rename_pad(p, &"x".repeat(60));
+        assert_eq!(s.pads[0].name.len(), 40);
     }
 
     #[test]

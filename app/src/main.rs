@@ -470,6 +470,7 @@ impl App {
                 return;
             }
             Command::SelectPad { pad } => s.select_pad(pad),
+            Command::RenamePad { pad, name } => s.rename_pad(pad, &name),
             Command::Home => (s.home, s.home_downloads) = (true, false),
             Command::ShowDownloads => (s.home, s.home_downloads) = (true, true),
             Command::AddDownload { url } => {

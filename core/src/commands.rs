@@ -9,6 +9,7 @@ use serde_json::json;
 pub enum Command {
     AddPad { url: String },
     RemovePad { pad: PadId },
+    RenamePad { pad: PadId, name: String },
     MovePad { pad: PadId, to: usize },
     MoveTab { pad: PadId, tab: TabId, onto: TabId },
     DownloadPause { id: DownloadId },
