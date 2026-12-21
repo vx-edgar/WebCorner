@@ -1,5 +1,5 @@
 //! Commands the chrome UI posts over IPC, and the state it renders.
-use crate::session::{Edge, PadId, Session, TabId};
+use crate::session::{Edge, Material, PadId, Session, TabId};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -18,6 +18,7 @@ pub enum Command {
     ToggleStay,
     Tuck,
     SetEdge { edge: Edge },
+    SetMaterial { material: Material },
     Back,
     Forward,
     Reload,
@@ -47,7 +48,7 @@ pub fn ui_state_json(s: &Session, stay: bool) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": s.settings.material }).to_string()
 }
 
 #[cfg(test)]
@@ -57,6 +58,12 @@ mod tests {
 
     #[test] fn parses_add_pad() { assert_eq!(parse(r#"{"cmd":"add_pad","url":"x.com"}"#), Some(Command::AddPad { url: "x.com".into() })); }
     #[test] fn parses_set_edge() { assert_eq!(parse(r#"{"cmd":"set_edge","edge":"left"}"#), Some(Command::SetEdge { edge: Edge::Left })); }
+    #[test] fn parses_set_material() {
+        use crate::session::Material;
+        assert_eq!(parse(r#"{"cmd":"set_material","material":"mica"}"#), Some(Command::SetMaterial { material: Material::Mica }));
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false)).unwrap();
+        assert_eq!(v["material"], "auto");
+    }
     #[test] fn parses_tuck_and_stay() {
         assert_eq!(parse(r#"{"cmd":"tuck"}"#), Some(Command::Tuck));
         assert_eq!(parse(r#"{"cmd":"toggle_stay"}"#), Some(Command::ToggleStay));

@@ -13,16 +13,31 @@ pub enum Edge {
     Right,
 }
 
+/// Window backdrop. Auto = Mica on Windows, Frosted on macOS.
+/// Mica/Acrylic are Windows-only, LiquidGlass/Frosted macOS-only; the app falls back to Auto.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Material {
+    #[default]
+    Auto,
+    Plain,
+    Mica,
+    Acrylic,
+    LiquidGlass,
+    Frosted,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub edge: Edge,
     pub panel_width: u32,
+    pub material: Material,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480 }
+        Settings { edge: Edge::Right, panel_width: 480, material: Material::Auto }
     }
 }
 
@@ -402,6 +417,13 @@ mod tests {
         assert_eq!(load(&path), Session::default());
         let bad = dir.path().join("session.json.bad");
         assert_eq!(std::fs::read_to_string(bad).unwrap(), "{not json");
+    }
+
+    #[test]
+    fn material_defaults_to_auto_and_round_trips() {
+        assert_eq!(Settings::default().material, Material::Auto);
+        let m: Material = serde_json::from_str("\"liquid_glass\"").unwrap();
+        assert_eq!(m, Material::LiquidGlass);
     }
 
     #[test]
