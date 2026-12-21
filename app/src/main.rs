@@ -31,6 +31,8 @@ pub enum UserEvent {
     /// `id` is the page's own number for the notification, to hand its click back to the page.
     Notify { tab: TabId, id: u64, title: String, body: String },
     NotificationClicked(TabId, u64),
+    /// Text typed into a notification's reply box.
+    NotificationReply(TabId, u64, String),
     LoadUrl(TabId, String),
     /// A page started a download; WebPad's own downloader takes it. `name` is the file name to suggest.
     DownloadStart { tab: TabId, url: String, name: String },
@@ -577,6 +579,21 @@ impl App {
                 let in_view = self.session.active_tab().map(|(_, t)| t) == Some(tab) && matches!(self.reveal.phase, Phase::Shown);
                 if pad.notifications && !in_view {
                     notify::show(tab, id, &pad.name, &title, &body, self.proxy.clone());
+                }
+            }
+            UserEvent::NotificationReply(tab, id, text) => {
+                let js = format!("window.__webpadReply && window.__webpadReply({id}, {})", serde_json::Value::String(text));
+                match self.tabs.get(tab) {
+                    Some(v) => {
+                        let _ = v.evaluate_script(&js); // answered in the background; the panel stays where it is
+                    }
+                    None => {
+                        // Its page isn't running: open it like a click, then reply once it can.
+                        self.on_user_event(UserEvent::NotificationClicked(tab, id), target, flow);
+                        if let Some(v) = self.tabs.get(tab) {
+                            let _ = v.evaluate_script(&js);
+                        }
+                    }
                 }
             }
             UserEvent::NotificationClicked(tab, id) => {

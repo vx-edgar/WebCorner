@@ -13,6 +13,34 @@
     if (n) { shown.set(id, n); if (shown.size > 50) shown.delete(shown.keys().next().value); }
     window.ipc.postMessage(JSON.stringify({ notify: { id, title: String(title || ""), body: String((opts && opts.body) || "") } }));
   };
+  // A reply typed in the notification center: open that chat via the notification's click, find the
+  // message box the app focuses (or the visible one), type the text and press Enter.
+  // shortcut: depends on each messenger's page; fix the box lookup here when an app changes.
+  window.__webpadReply = async (id, text) => {
+    window.__webpadNotifyClick(id);
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const editable = e => e && (e.isContentEditable || e.tagName === "TEXTAREA");
+    const pick = () => {
+      if (editable(document.activeElement)) return document.activeElement;
+      const c = [...document.querySelectorAll('[contenteditable="true"][role="textbox"], footer [contenteditable="true"], [contenteditable="true"][data-tab], textarea')]
+        .filter(e => e.offsetParent && !e.closest('[role="search"], header'));
+      return c[c.length - 1];
+    };
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      const box = pick();
+      if (!box) continue;
+      box.focus();
+      if (!document.execCommand("insertText", false, text) && box.tagName === "TEXTAREA") {
+        box.value = text; box.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await sleep(200);
+      for (const type of ["keydown", "keypress", "keyup"]) {
+        box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      }
+      return;
+    }
+  };
   window.__webpadNotifyClick = id => {
     const n = shown.get(id);
     if (!n) return;

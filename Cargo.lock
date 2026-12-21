@@ -934,6 +934,7 @@ dependencies = [
  "librqbit",
  "librqbit-core",
  "librqbit-sha1-wrapper",
+ "mac-notification-sys",
  "notify-rust",
  "objc2",
  "objc2-app-kit",
