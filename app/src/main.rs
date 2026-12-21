@@ -419,6 +419,7 @@ impl App {
                 return;
             }
             Command::SelectPad { pad } => s.select_pad(pad),
+            Command::Home => s.home = true,
             Command::NewTab { pad } => {
                 if let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| p.home_url.clone()) {
                     s.new_tab(pad, &home);
@@ -575,8 +576,15 @@ impl App {
             }
             UserEvent::PageEditing(b) => self.editing = b,
             UserEvent::Notify { tab, id, title, body } => {
+                if self.session.pad_of_tab(tab).is_none() {
+                    return;
+                }
+                let in_view = !self.session.home && self.session.active_tab().map(|(_, t)| t) == Some(tab) && matches!(self.reveal.phase, Phase::Shown);
+                if !in_view {
+                    self.session.mark_attention(tab);
+                    self.refresh_ui();
+                }
                 let Some(pad) = self.session.pad_of_tab(tab).and_then(|p| self.session.pads.iter().find(|x| x.id == p)) else { return };
-                let in_view = self.session.active_tab().map(|(_, t)| t) == Some(tab) && matches!(self.reveal.phase, Phase::Shown);
                 if pad.notifications && !in_view {
                     notify::show(tab, id, &pad.name, &title, &body, self.proxy.clone());
                 }

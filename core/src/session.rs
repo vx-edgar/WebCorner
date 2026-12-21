@@ -80,6 +80,9 @@ pub struct Tab {
     /// Hibernated: its page is unloaded until it's picked again. Not saved: every tab starts unloaded.
     #[serde(skip)]
     pub asleep: bool,
+    /// Sent a notification the user hasn't looked at yet. Not saved.
+    #[serde(skip)]
+    pub attention: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -124,11 +127,14 @@ pub struct Session {
     pub pads: Vec<Pad>,
     pub selected_pad: Option<PadId>,
     pub settings: Settings,
+    /// The Home dashboard of every pad's tabs is showing instead of a page. Not saved.
+    #[serde(skip)]
+    pub home: bool,
 }
 
 impl Default for Session {
     fn default() -> Self {
-        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default() }
+        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), home: false }
     }
 }
 
@@ -333,6 +339,7 @@ impl Session {
     pub fn select_pad(&mut self, id: PadId) {
         if self.pads.iter().any(|p| p.id == id) {
             self.selected_pad = Some(id);
+            self.home = false;
         }
     }
 
@@ -371,8 +378,17 @@ impl Session {
         if let Some(p) = self.pad_mut(pad) {
             if let Some(t) = p.tabs.iter_mut().find(|t| t.id == tab) {
                 t.asleep = false;
+                t.attention = false;
                 p.selected_tab = Some(tab);
+                self.home = false;
             }
+        }
+    }
+
+    /// A notification came from a tab the user isn't looking at.
+    pub fn mark_attention(&mut self, tab: TabId) {
+        if let Some(t) = self.pads.iter_mut().flat_map(|p| p.tabs.iter_mut()).find(|t| t.id == tab) {
+            t.attention = true;
         }
     }
 
@@ -497,6 +513,26 @@ pub fn save(path: &Path, s: &Session) -> std::io::Result<()> {
     f.sync_all()?;
     drop(f);
     std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::*;
+
+    #[test]
+    fn picking_a_tab_leaves_home_and_clears_its_attention() {
+        let mut s = Session::default();
+        let pad = s.add_pad("claude.ai").unwrap();
+        let tab = s.pads[0].tabs[0].id;
+        s.home = true;
+        s.mark_attention(tab);
+        assert!(s.pads[0].tabs[0].attention);
+        s.select_tab(pad, tab);
+        assert!(!s.home && !s.pads[0].tabs[0].attention);
+        s.home = true;
+        s.select_pad(pad);
+        assert!(!s.home);
+    }
 }
 
 #[cfg(test)]

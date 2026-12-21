@@ -148,7 +148,7 @@ impl Tabs {
         let shown: HashMap<TabId, Rect> = s
             .pads
             .iter()
-            .find(|p| Some(p.id) == s.selected_pad)
+            .find(|p| Some(p.id) == s.selected_pad && !s.home)
             .map(|p| {
                 let panes = p.panes();
                 panes.iter().copied().zip(drift_core::layout::split_rects(content, panes.len(), p.split_rows)).collect()

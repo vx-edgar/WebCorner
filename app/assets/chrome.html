@@ -41,6 +41,16 @@
   .dchip { display:flex; align-items:center; gap:6px; background:#24262b; border-radius:16px; padding:4px 10px 4px 4px; font-size:12px; cursor:pointer; }
   .dic { flex:none; border-radius:8px; background:#33363d; display:flex; align-items:center; justify-content:center; font-weight:700; overflow:hidden; }
   .dic img { width:70%; height:70%; }
+  #home { flex:none; margin-bottom:6px; } #home svg { width:20px; height:20px; fill:none; stroke:var(--fg); stroke-width:1.8; stroke-linejoin:round; }
+  .hhead { padding:16px 14px 6px; } .htitle { font-size:18px; font-weight:600; }
+  .hgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; padding:6px 12px; align-items:start; }
+  .hpad { background:#1f2125; border-radius:10px; padding:10px; }
+  .hph { display:flex; align-items:center; gap:8px; padding:0 0 6px; color:#bbb; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; cursor:pointer; }
+  .hph .dic { font-size:10px; }
+  .hrow { display:flex; align-items:center; gap:6px; background:#2a2d33; border-radius:7px; padding:6px; margin-bottom:5px; cursor:pointer; }
+  .hrow:hover { background:#33363d; } .hrow .badge { position:static; }
+  .hname { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; }
+  .hdot { width:8px; height:8px; border-radius:4px; background:#e5484d; flex:none; }
   .tab.pinned, body.vtabs.tcol .tab { position:relative; }
   .tab.pinned .badge, body.vtabs.tcol .tab .badge { position:absolute; top:-5px; right:-5px; }
   .icon { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--dim); }
@@ -111,6 +121,7 @@
 </head>
 <body class="right">
 <div id="strip">
+  <button class="pad" id="home" title="Home: every pad's tabs"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button>
   <div id="pads"></div>
   <button class="icon" id="add" title="Add pad"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="icon" id="dl" title="Downloads"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
@@ -268,7 +279,7 @@
   let dragId = null;
   function padButton(p, i) {
     const b = document.createElement("button");
-    b.className = "pad" + (p.id === S.selected_pad ? " sel" : "");
+    b.className = "pad" + (p.id === S.selected_pad && !S.home ? " sel" : "");
     b.title = p.name;
     const letter = () => { b.textContent = (p.name || "?").charAt(0); };
     if (p.comms) {
@@ -281,6 +292,7 @@
     } else letter();
     b.onclick = () => send({ cmd: "select_pad", pad: p.id });
     if (p.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = p.unread > 99 ? "99+" : p.unread; b.appendChild(n); }
+    else if (p.tabs.some(t => t.attention)) { const n = document.createElement("span"); n.className = "badge"; n.style.minWidth = "10px"; n.style.height = "10px"; n.style.padding = "0"; b.appendChild(n); }
     // Comms is permanent: no Remove menu.
     b.oncontextmenu = e => { e.preventDefault(); if (p.comms) return; menuPad = p.id; openMenu($("padmenu"), b); };
     b.draggable = true;
@@ -412,6 +424,34 @@
     $("newgroup").value = "";
   }
   $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
+  $("home").onclick = () => send({ cmd: "home" });
+  // Home dashboard: one box per pad with its tabs; a number for unread messages, a dot for a
+  // notification not looked at yet. Titles come from pages: textContent only.
+  function renderHome() {
+    const total = S.pads.reduce((n, p) => n + p.tabs.length, 0);
+    const head = el("div", "hhead"); head.append(el("div", "htitle", "Home"), el("div", "dsub", `${total} tab${total === 1 ? "" : "s"} in ${S.pads.length} pad${S.pads.length === 1 ? "" : "s"}`));
+    const grid = el("div", "hgrid");
+    for (const p of S.pads) {
+      const box = el("div", "hpad");
+      const ph = el("div", "hph");
+      const pi = el("div", "dic"); pi.style.width = pi.style.height = "18px"; pi.textContent = (p.name || "?").charAt(0);
+      ph.append(pi, el("span", "", p.name));
+      ph.onclick = () => send({ cmd: "select_pad", pad: p.id });
+      box.append(ph);
+      for (const t of p.tabs) {
+        const r = el("div", "hrow");
+        r.title = t.title || t.url;
+        r.append(appIcon(t, 18), el("span", "hname", appName(t)));
+        if (t.unread) r.append(el("span", "badge", t.unread > 99 ? "99+" : t.unread));
+        else if (t.attention) r.append(el("span", "hdot"));
+        r.onclick = () => { send({ cmd: "select_pad", pad: p.id }); send({ cmd: "select_tab", pad: p.id, tab: t.id }); };
+        box.append(r);
+      }
+      if (!p.tabs.length) box.append(el("div", "dsub", "No tabs"));
+      grid.append(box);
+    }
+    $("empty").replaceChildren(head, grid);
+  }
   $("splittab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: p.panes.includes(menuTab.id) ? "split_remove" : "split_add", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("splitdir").onclick = () => { const p = cur(); if (p) send({ cmd: "set_split_rows", pad: p.id, on: !p.split_rows }); };
   $("splitx").onclick = () => { const p = cur(); if (p) send({ cmd: "split_clear", pad: p.id }); };
@@ -475,7 +515,7 @@
     $("pads").replaceChildren(...S.pads.map(padButton));
     $("stay").classList.toggle("on", S.stay);
     const p = cur();
-    $("tabs").replaceChildren(...(p ? tabRow(p) : []));
+    $("tabs").replaceChildren(...(p && !S.home ? tabRow(p) : []));
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
     $("login").className = S.open_at_login ? "chk" : "";
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
@@ -486,15 +526,17 @@
     if (document.activeElement !== $("addr")) $("addr").value = S.vertical_tabs && t ? t.url : "";
     $("shield").classList.toggle("on", !!(p && p.shields));
     $("bell").classList.toggle("on", !!(p && p.notifications));
-    for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p ? "visible" : "hidden";
+    for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p && !S.home ? "visible" : "hidden";
     const split = !!(p && p.panes.length > 1);
     $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
     if (split) $("splitdir").firstChild.innerHTML = p.split_rows ? '<path d="M4 5h16v14H4zM4 12h16"/>' : '<path d="M4 5h16v14H4zM12 5v14"/>';
     $("savepdf").style.display = t && /\.pdf$/i.test(t.url.split(/[?#]/)[0]) ? "flex" : "none";
-    const dash = !!(p && p.comms && !p.selected_tab);
-    $("empty").classList.toggle("dash", dash);
-    $("empty").style.display = dash ? "block" : p && p.tabs.length ? "none" : "flex";
-    if (dash) renderDashboard(p);
+    $("home").classList.toggle("sel", !!S.home);
+    const dash = !S.home && !!(p && p.comms && !p.selected_tab);
+    $("empty").classList.toggle("dash", dash || !!S.home);
+    $("empty").style.display = dash || S.home ? "block" : p && p.tabs.length ? "none" : "flex";
+    if (S.home) renderHome();
+    else if (dash) renderDashboard(p);
     else $("empty").textContent = !S.pads.length ? "Press + to add a site." : p ? "No tabs open. Press + in the tab bar." : "Pick a pad.";
   };
 })();
