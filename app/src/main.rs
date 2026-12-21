@@ -3,6 +3,7 @@
 
 mod material;
 mod platform;
+mod tabs;
 
 use drift_core::commands::{self, Command};
 use drift_core::layout::{layout, Rect};
@@ -16,7 +17,6 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tao::window::{Window, WindowBuilder, WindowId};
 use wry::{WebView, WebViewBuilder};
 
-#[allow(dead_code)] // variants are sent by content views (tabs.rs)
 #[derive(Debug)]
 pub enum UserEvent {
     Ipc(String),
@@ -43,6 +43,9 @@ pub struct App {
     start: Instant,
     dirty_since: Option<Instant>,
     last_phase: Phase,
+    tabs: tabs::Tabs,
+    pads: tabs::PadContexts,
+    proxy: EventLoopProxy<UserEvent>,
 }
 
 fn data_dir() -> PathBuf {
@@ -105,6 +108,7 @@ impl App {
             position: PhysicalPosition::new(0, 0).into(),
             size: PhysicalSize::new(w as u32, h as u32).into(),
         });
+        self.sync_tabs();
         self.place();
     }
 
@@ -114,8 +118,12 @@ impl App {
         self.window.set_outer_position(PhysicalPosition::new(x, self.monitor.y));
     }
 
-    /// Content area in window pixels (used by tabs).
-    #[allow(dead_code)]
+    fn sync_tabs(&mut self) {
+        let content = self.content_rect();
+        self.tabs.sync(&self.window, &self.session, content, &mut self.pads, &self.proxy);
+    }
+
+    /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
         layout(self.session.settings.edge, self.width_px(), self.monitor.h).content
     }
@@ -126,7 +134,11 @@ impl App {
             Command::AddPad { url } => {
                 s.add_pad(&url);
             }
-            Command::RemovePad { pad } => s.remove_pad(pad),
+            Command::RemovePad { pad } => {
+                s.remove_pad(pad);
+                self.sync_tabs(); // drops the pad's views before its data goes
+                self.pads.remove(pad);
+            }
             Command::MovePad { pad, to } => s.move_pad(pad, to),
             Command::SelectPad { pad } => s.select_pad(pad),
             Command::NewTab { pad } => {
@@ -151,7 +163,16 @@ impl App {
                 let now = self.now_ms();
                 self.reveal.tuck(now);
             }
-            Command::Back | Command::Forward | Command::Reload => {} // content views arrive in tabs.rs
+            Command::Back | Command::Forward | Command::Reload => {
+                if let Some(v) = self.tabs.active(&self.session) {
+                    let _ = match c {
+                        Command::Back => v.go_back(),
+                        Command::Forward => v.go_forward(),
+                        _ => v.reload(),
+                    };
+                }
+                return;
+            }
             Command::Quit => {
                 self.save_now();
                 *flow = ControlFlow::Exit;
@@ -159,6 +180,7 @@ impl App {
             }
         }
         let _ = target;
+        self.sync_tabs();
         self.refresh_ui();
         self.mark_dirty();
     }
@@ -185,6 +207,7 @@ impl App {
             }
             UserEvent::NewTab(pad, url) => {
                 self.session.new_tab(pad, &url);
+                self.sync_tabs();
                 self.refresh_ui();
                 self.mark_dirty();
             }
@@ -229,7 +252,14 @@ impl App {
             self.window.set_focus();
             // Assume we got it; a Focused(false) from the OS corrects this.
             self.focused = Some(self.window.id());
-            let _ = self.chrome.focus();
+            match self.tabs.active(&self.session) {
+                Some(v) => {
+                    let _ = v.focus();
+                }
+                None => {
+                    let _ = self.chrome.focus();
+                }
+            }
         }
 
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
@@ -243,12 +273,13 @@ impl App {
 }
 
 /// `{"editing":true}` from chrome.html or editing.js.
-fn editing_message(body: &str) -> Option<bool> {
+pub fn editing_message(body: &str) -> Option<bool> {
     serde_json::from_str::<serde_json::Value>(body).ok()?.get("editing")?.as_bool()
 }
 
 fn main() -> wry::Result<()> {
-    let session_path = data_dir().join("session.json");
+    let data = data_dir();
+    let session_path = data.join("session.json");
     let session = session::load(&session_path);
 
     #[allow(unused_mut)]
@@ -307,7 +338,11 @@ fn main() -> wry::Result<()> {
         start: Instant::now(),
         dirty_since: None,
         last_phase: Phase::Hidden,
+        tabs: tabs::Tabs::new(),
+        pads: tabs::PadContexts::new(&data),
+        proxy,
     };
+    app.sync_tabs();
     app.refresh_ui();
 
     event_loop.run(move |event, target, flow| match event {

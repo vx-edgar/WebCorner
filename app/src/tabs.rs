@@ -1,0 +1,176 @@
+//! Content web views: one per open tab, each pad with its own cookie/storage store.
+use crate::UserEvent;
+use drift_core::layout::Rect;
+use drift_core::session::{PadId, Session, TabId};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use tao::dpi::{PhysicalPosition, PhysicalSize};
+use tao::event_loop::EventLoopProxy;
+use tao::window::Window;
+use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
+
+pub struct Tabs {
+    views: HashMap<TabId, WebView>,
+}
+
+/// Per-pad storage. macOS: a WKWebsiteDataStore per pad id. Windows: a WebView2 user-data folder per pad.
+pub struct PadContexts {
+    dir: PathBuf,
+    #[cfg(not(target_os = "macos"))]
+    contexts: HashMap<PadId, wry::WebContext>,
+}
+
+impl PadContexts {
+    pub fn new(data_dir: &Path) -> Self {
+        PadContexts {
+            dir: data_dir.join("pads"),
+            #[cfg(not(target_os = "macos"))]
+            contexts: HashMap::new(),
+        }
+    }
+
+    fn builder(&mut self, pad: PadId) -> WebViewBuilder<'_> {
+        #[cfg(target_os = "macos")]
+        {
+            use wry::WebViewBuilderExtDarwin;
+            let _ = &self.dir;
+            WebViewBuilder::new().with_data_store_identifier(*pad.as_bytes())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let dir = self.dir.join(pad.to_string());
+            let ctx = self.contexts.entry(pad).or_insert_with(|| wry::WebContext::new(Some(dir)));
+            WebViewBuilder::new_with_web_context(ctx)
+        }
+    }
+
+    /// Delete a removed pad's cookies and site data. Call after its views are dropped.
+    pub fn remove(&mut self, pad: PadId) {
+        #[cfg(target_os = "macos")]
+        {
+            use wry::WebViewExtDarwin;
+            WebView::remove_data_store(pad.as_bytes(), |r| {
+                if let Err(e) = r {
+                    eprintln!("drift: could not remove pad data: {e}");
+                }
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.contexts.remove(&pad);
+            // shortcut: WebView2 may still hold files for a moment; a leftover folder is only disk space.
+            let _ = std::fs::remove_dir_all(self.dir.join(pad.to_string()));
+        }
+    }
+}
+
+fn bounds(r: Rect) -> wry::Rect {
+    wry::Rect {
+        position: PhysicalPosition::new(r.x, r.y).into(),
+        size: PhysicalSize::new(r.w.max(1) as u32, r.h.max(1) as u32).into(),
+    }
+}
+
+fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
+    let dir = directories::UserDirs::new()?.download_dir()?.to_path_buf();
+    let name = suggested
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_string)
+        .or_else(|| url.rsplit('/').next().filter(|s| !s.is_empty()).map(|s| s.split('?').next().unwrap_or(s).to_string()))
+        .unwrap_or_else(|| "download".into());
+    // Never let a server-chosen name step outside Downloads.
+    let name = name.replace('\\', "/");
+    let name = Path::new(&name).file_name().and_then(|n| n.to_str()).unwrap_or("download").to_string();
+    Some(drift_core::files::unique_path(&dir, &name))
+}
+
+impl Tabs {
+    pub fn new() -> Self {
+        Tabs { views: HashMap::new() }
+    }
+
+    pub fn active<'a>(&'a self, s: &Session) -> Option<&'a WebView> {
+        s.active_tab().and_then(|(_, t)| self.views.get(&t))
+    }
+
+    /// Every pad's selected tab gets a live view (so pads keep running in the background);
+    /// only the active one is visible; views of closed tabs are dropped.
+    pub fn sync(&mut self, window: &Window, s: &Session, content: Rect, ctx: &mut PadContexts, proxy: &EventLoopProxy<UserEvent>) {
+        let open: std::collections::HashSet<TabId> = s.pads.iter().flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
+        self.views.retain(|id, _| open.contains(id));
+
+        let active = s.active_tab().map(|(_, t)| t);
+        for pad in &s.pads {
+            let Some(sel) = pad.selected_tab else { continue };
+            if self.views.contains_key(&sel) {
+                continue;
+            }
+            let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
+            match build_view(window, ctx.builder(pad.id), pad.id, tab.id, &tab.url, content, Some(sel) == active, proxy) {
+                Ok(v) => {
+                    self.views.insert(sel, v);
+                }
+                Err(e) => eprintln!("drift: could not open tab: {e}"),
+            }
+        }
+        for (id, v) in &self.views {
+            let on = Some(*id) == active;
+            if on {
+                let _ = v.set_bounds(bounds(content));
+            }
+            let _ = v.set_visible(on);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_view(
+    window: &Window,
+    builder: WebViewBuilder<'_>,
+    pad: PadId,
+    tab: TabId,
+    url: &str,
+    content: Rect,
+    visible: bool,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> wry::Result<WebView> {
+    let (p_ipc, p_load, p_title, p_new) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
+    builder
+        .with_url(url)
+        .with_bounds(bounds(content))
+        .with_visible(visible)
+        .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
+        .with_initialization_script(include_str!("../assets/editing.js"))
+        .with_ipc_handler(move |req| {
+            if let Some(b) = crate::editing_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::PageEditing(b));
+            }
+        })
+        .with_on_page_load_handler(move |ev, url| {
+            if matches!(ev, PageLoadEvent::Finished) {
+                let _ = p_load.send_event(UserEvent::TabUrl(tab, url));
+            }
+        })
+        .with_document_title_changed_handler(move |title| {
+            let _ = p_title.send_event(UserEvent::TabTitle(tab, title));
+        })
+        .with_new_window_req_handler(move |url, features| {
+            if features.size.is_some() {
+                // shortcut: "sized window.open = popup" heuristic, upgrade if a site's sign-in opens as a tab and breaks.
+                // The engine's own popup window keeps the opener link that sign-in flows need.
+                NewWindowResponse::Allow
+            } else {
+                let _ = p_new.send_event(UserEvent::NewTab(pad, url));
+                NewWindowResponse::Deny
+            }
+        })
+        .with_download_started_handler(|url, path| match download_target(&url, path) {
+            Some(p) => {
+                *path = p;
+                true
+            }
+            None => false,
+        })
+        .build_as_child(window)
+}

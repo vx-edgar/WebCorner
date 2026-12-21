@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod files;
 pub mod layout;
 pub mod reveal;
 pub mod session;
