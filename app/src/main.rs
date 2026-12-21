@@ -423,6 +423,7 @@ impl App {
             }
             Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
+            Command::CommsHome { pad } => s.show_comms_home(pad),
             Command::SelectTabIndex { n } => {
                 let Some(p) = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id)) else { return };
                 let Some(i) = commands::nth_index(n, p.tabs.len()) else { return };

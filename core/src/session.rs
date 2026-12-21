@@ -190,13 +190,20 @@ impl Session {
             id: uuid::Uuid::new_v4(),
             home_url: COMMS_APPS[0].to_string(),
             name: "Comms".into(),
-            selected_tab: tabs.first().map(|t| t.id),
+            selected_tab: None, // opens on its dashboard
             tabs,
             comms: true,
             ..Pad::default()
         };
         self.selected_pad.get_or_insert(pad.id);
         self.pads.insert(0, pad);
+    }
+
+    /// Comms' dashboard: no tab selected.
+    pub fn show_comms_home(&mut self, pad: PadId) {
+        if let Some(p) = self.pad_mut(pad).filter(|p| p.comms) {
+            p.selected_tab = None;
+        }
     }
 
     fn pad_mut(&mut self, id: PadId) -> Option<&mut Pad> {
@@ -437,7 +444,14 @@ mod comms_tests {
         assert_eq!(s.pads.iter().filter(|p| p.comms).count(), 1);
         let c = &s.pads[0];
         assert!(c.comms && c.name == "Comms" && c.tabs.len() == COMMS_APPS.len() && c.tabs.iter().all(|t| t.pinned));
-        let id = c.id;
+        assert_eq!(c.selected_tab, None, "opens on the dashboard");
+        let (cid, t0) = (c.id, c.tabs[0].id);
+        s.select_tab(cid, t0);
+        s.show_comms_home(cid);
+        assert_eq!(s.pads[0].selected_tab, None);
+        s.show_comms_home(other);
+        assert!(s.pads[1].selected_tab.is_some(), "only Comms has a dashboard");
+        let id = cid;
         s.remove_pad(id);
         assert!(s.pads.iter().any(|p| p.id == id));
         s.move_pad(other, 0);

@@ -23,6 +23,7 @@ pub enum Command {
     NewTab { pad: PadId },
     CloseTab { pad: PadId, tab: TabId },
     SelectTab { pad: PadId, tab: TabId },
+    CommsHome { pad: PadId },
     /// From the address bar: a site or a search, loaded in `tab`.
     Navigate { tab: TabId, url: String },
     /// Ctrl+1..9 / Alt+1..9, like Chrome: 1-8 pick that one, 9 the last.

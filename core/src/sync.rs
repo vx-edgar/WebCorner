@@ -45,7 +45,12 @@ pub fn adopt(local: &mut Session, remote: Session) {
     let picks: HashMap<_, _> = local.pads.iter().map(|p| (p.id, p.selected_tab)).collect();
     let mut s = remote;
     for p in &mut s.pads {
-        p.selected_tab = picks.get(&p.id).copied().flatten().filter(|t| p.tabs.iter().any(|x| x.id == *t)).or(p.tabs.first().map(|t| t.id));
+        p.selected_tab = match picks.get(&p.id) {
+            Some(Some(t)) if p.tabs.iter().any(|x| x.id == *t) => Some(*t),
+            Some(None) if p.comms => None, // on its dashboard
+            _ if p.comms => None,
+            _ => p.tabs.first().map(|t| t.id),
+        };
         for t in &mut p.tabs {
             if let Some(title) = titles.get(&t.id) {
                 t.title = title.clone();
@@ -111,7 +116,7 @@ mod tests {
         assert!(mac.settings.vertical_tabs);
         assert_eq!(mac.settings.download_dir, Some("/Users/e/Downloads".into()));
         assert!(!mac.settings.open_at_login);
-        assert!(mac.selected_pad.is_some() && mac.pads.iter().all(|p| p.selected_tab.is_some()));
+        assert!(mac.selected_pad.is_some() && mac.pads.iter().all(|p| p.selected_tab.is_some() != p.comms));
     }
 
     #[test]

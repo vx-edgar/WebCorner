@@ -146,7 +146,9 @@ impl Tabs {
 
         let active = s.active_tab().map(|(_, t)| t);
         for pad in &s.pads {
-            let Some(sel) = pad.selected_tab else { continue };
+            // Comms keeps every messenger running, so unread counts and notifications stay live.
+            let live: Vec<TabId> = if pad.comms { pad.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect() } else { pad.selected_tab.into_iter().collect() };
+            for sel in live {
             if self.views.contains_key(&sel) {
                 continue;
             }
@@ -156,6 +158,7 @@ impl Tabs {
                     self.views.insert(sel, v);
                 }
                 Err(e) => eprintln!("webpad: could not open tab: {e}"),
+            }
             }
         }
         for (id, v) in &self.views {
