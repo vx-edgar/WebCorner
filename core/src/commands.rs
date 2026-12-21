@@ -161,6 +161,8 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
         assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
         assert_eq!(v["theme"], "system");
+        let (pd, tb) = (uuid::Uuid::from_u128(2), uuid::Uuid::from_u128(6));
+        assert_eq!(parse(&format!(r#"{{"cmd":"split_add","pad":"{pd}","tab":"{tb}"}}"#)), Some(Command::SplitAdd { pad: pd, tab: tb }));
         let mut s = Session::default();
         s.ensure_comms();
         let c = s.pads[0].id;
