@@ -2,7 +2,7 @@
 use crate::UserEvent;
 use drift_core::commands::{self, Command};
 use drift_core::layout::Rect;
-use drift_core::session::{Pad, PadId, Session, TabId};
+use drift_core::session::{Pad, PadId, Session, TabId, Theme};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoopProxy;
@@ -29,7 +29,9 @@ impl PadContexts {
         }
     }
 
-    fn builder(&mut self, pad: PadId) -> WebViewBuilder<'_> {
+    fn builder(&mut self, pad: PadId, theme: Theme) -> WebViewBuilder<'_> {
+        #[cfg(not(windows))]
+        let _ = theme; // macOS pages follow the app appearance
         #[cfg(target_os = "macos")]
         {
             use wry::WebViewBuilderExtDarwin;
@@ -44,7 +46,7 @@ impl PadContexts {
             #[cfg(windows)]
             let b = {
                 use wry::WebViewBuilderExtWindows;
-                b.with_additional_browser_args(crate::platform::BROWSER_ARGS)
+                b.with_additional_browser_args(crate::platform::BROWSER_ARGS).with_theme(wry_theme(theme))
             };
             b
         }
@@ -67,6 +69,15 @@ impl PadContexts {
             // shortcut: WebView2 may still hold files for a moment; a leftover folder is only disk space.
             let _ = std::fs::remove_dir_all(self.dir.join(pad.to_string()));
         }
+    }
+}
+
+#[cfg(windows)]
+pub fn wry_theme(t: Theme) -> wry::Theme {
+    match t {
+        Theme::Dark => wry::Theme::Dark,
+        Theme::Light => wry::Theme::Light,
+        Theme::System => wry::Theme::Auto,
     }
 }
 
@@ -120,6 +131,11 @@ impl Tabs {
         Tabs { views: HashMap::new() }
     }
 
+    #[cfg(windows)]
+    pub fn all(&self) -> impl Iterator<Item = &WebView> {
+        self.views.values()
+    }
+
     pub fn get(&self, tab: TabId) -> Option<&WebView> {
         self.views.get(&tab)
     }
@@ -163,7 +179,7 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(pad.id), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy) {
+            match build_view(window, ctx.builder(pad.id, s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }

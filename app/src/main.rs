@@ -292,6 +292,27 @@ impl App {
     }
 
     /// Take what another computer wrote to the sync folder since we last looked.
+    /// Light/dark for the panel, its menus and every page: macOS follows the app's appearance;
+    /// WebView2 needs each profile told (the chrome's covers the address bar and downloads widget).
+    fn apply_theme(&self) {
+        use session::Theme;
+        let t = self.session.settings.theme;
+        self.window.set_theme(match t {
+            Theme::System => None,
+            Theme::Dark => Some(tao::window::Theme::Dark),
+            Theme::Light => Some(tao::window::Theme::Light),
+        });
+        #[cfg(windows)]
+        {
+            use wry::WebViewExtWindows;
+            let w = tabs::wry_theme(t);
+            let _ = self.chrome.set_theme(w);
+            for v in self.tabs.all() {
+                let _ = v.set_theme(w);
+            }
+        }
+    }
+
     fn sync_pull(&mut self) {
         let Some(dir) = self.session.settings.sync_dir.clone() else { return };
         let m = sync_mtime(&dir);
@@ -314,6 +335,7 @@ impl App {
         }
         self.dirty_since = None;
         platform::set_opacity(&self.window, self.session.settings.opacity.clamp(30, 100) as f64 / 100.0);
+        self.apply_theme();
         self.relayout();
         self.sync_tabs();
         self.refresh_ui();
@@ -506,6 +528,10 @@ impl App {
             Command::SetMaterial { material } => {
                 s.settings.material = material;
                 self.material = material::apply(&self.window, material);
+            }
+            Command::SetTheme { theme } => {
+                s.settings.theme = theme;
+                self.apply_theme();
             }
             Command::ToggleStay => self.stay = !self.stay,
             Command::Tuck => {
@@ -935,6 +961,7 @@ fn main() -> wry::Result<()> {
         last_sync_check: Instant::now(),
     };
     app.sync_last = drift_core::sync::fingerprint(&app.session);
+    app.apply_theme();
     app.refresh_downloads();
     app.sync_tabs();
     app.refresh_ui();

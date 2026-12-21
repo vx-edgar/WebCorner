@@ -42,6 +42,17 @@ pub enum Material {
     Auto,
 }
 
+/// Light or dark for the whole app; pages see it as `prefers-color-scheme`, so sites with a dark mode show it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    Dark,
+    Light,
+    #[default]
+    #[serde(other)] // unknown values from a newer build; must stay last
+    System,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -57,13 +68,14 @@ pub struct Settings {
     /// Whole-panel opacity in percent, 30..=100.
     pub opacity: u8,
     pub material: Material,
+    pub theme: Theme,
     /// A cloud-synced folder that carries pads, tabs and settings to the user's other computers.
     pub sync_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto, sync_dir: None }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto, theme: Theme::System, sync_dir: None }
     }
 }
 

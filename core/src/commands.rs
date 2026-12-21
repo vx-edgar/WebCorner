@@ -1,6 +1,6 @@
 //! Commands the chrome UI posts over IPC, and the state it renders.
 use crate::download::DownloadId;
-use crate::session::{Edge, Material, PadId, Session, TabId};
+use crate::session::{Edge, Material, PadId, Session, TabId, Theme};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -47,6 +47,7 @@ pub enum Command {
     Home,
     SetEdge { edge: Edge },
     SetMaterial { material: Material },
+    SetTheme { theme: Theme },
     SetVerticalTabs { on: bool },
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
@@ -131,7 +132,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "home": s.home, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "home": s.home, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]
@@ -149,6 +150,8 @@ mod tests {
         assert_eq!(parse(r#"{"cmd":"set_material","material":"mica"}"#), Some(Command::SetMaterial { material: Material::Mica }));
         let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
         assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
+        assert_eq!(v["theme"], "system");
+        assert_eq!(parse(r#"{"cmd":"set_theme","theme":"light"}"#), Some(Command::SetTheme { theme: crate::session::Theme::Light }));
     }
     #[test] fn parses_navigate() {
         let id = uuid::Uuid::new_v4();
