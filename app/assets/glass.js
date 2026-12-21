@@ -38,9 +38,9 @@
   ].find(([re]) => re.test(host));
   const skinVars = skin ? Object.entries(skin[1]).map(([k, v]) => `${k}: ${v} !important;`).join(" ") : "";
   const css = `
-    :root { --webpad-glass: rgba(255, 255, 255, 0.1); --wp-in: #ffffff; --wp-out: #d7f0eb; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #2f8f80;
+    :root { --webpad-glass: rgba(255, 255, 255, 0.1); --wp-in: #ffffff; --wp-out: #d7f0eb; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #2f8f80; --wp-solid: #eef0f3;
       --wp-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.08); --wp-in: #2a2d33; --wp-out: #1f5f56; --wp-text: #e9eaee; --wp-dim: #9aa0aa; --wp-accent: #6fb3a8; } }
+    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.08); --wp-in: #2a2d33; --wp-out: #1f5f56; --wp-text: #e9eaee; --wp-dim: #9aa0aa; --wp-accent: #6fb3a8; --wp-solid: #1b1c20; } }
     body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
     ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
@@ -74,15 +74,16 @@
   // variable lists, so big solid areas found on screen are turned to glass too. Bubbles, menus and
   // dialogs are small or marked, so they keep their colors.
   const solid = c => { const m = c.match(/[\d.]+/g); return m && (m.length < 4 || +m[3] > 0.9); };
+  const big = (e, W, H) => { const r = e.getBoundingClientRect(); return r.width * r.height >= W * H * 0.06; };
   const paint = () => {
     const W = innerWidth, H = innerHeight, done = new Set();
     for (let x = 0.05; x < 1; x += 0.1) for (let y = 0.05; y < 1; y += 0.1) {
-      for (const e of document.elementsFromPoint(x * W, y * H)) {
+      const stack = document.elementsFromPoint(x * W, y * H);
+      for (const e of stack) {
         if (done.has(e) || e === document.documentElement || e === document.body) continue;
         done.add(e);
         if (e.closest('[role="dialog"], [role="menu"], [role="application"] [role="listbox"], [data-animate-modal-popup], .message-in, .message-out, button, input, textarea')) continue;
-        const r = e.getBoundingClientRect();
-        if (r.width * r.height < W * H * 0.06) continue;
+        if (!big(e, W, H)) continue;
         const cs = getComputedStyle(e);
         if (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && solid(cs.backgroundColor) && !e.style.getPropertyValue("--wp-painted")) {
           e.style.setProperty("background-color", glass, "important"); e.style.setProperty("--wp-painted", "1");
@@ -90,8 +91,21 @@
         // Chat wallpaper doodles: a picture on a big area.
         if (cs.backgroundImage.startsWith("url(")) e.style.setProperty("background-image", "none", "important");
       }
+      // A see-through panel drawn over other content (WhatsApp's Channels or Archived drawer over the chat
+      // list) would show that content through it: such a panel gets a solid background instead.
+      stack.forEach((e, i) => {
+        if (e.style.getPropertyValue("--wp-made-solid") || !big(e, W, H)) return;
+        const bg = getComputedStyle(e).backgroundColor;
+        if (bg === "rgba(0, 0, 0, 0)" || solid(bg)) return;
+        const covers = stack.slice(i + 1).some(u => u !== document.body && u !== document.documentElement && !u.contains(e) && (u.matches("img, svg") || [...u.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
+        if (covers) { e.style.setProperty("background-color", "var(--wp-solid)", "important"); e.style.setProperty("--wp-made-solid", "1"); }
+      });
     }
   };
+  // Panels slide in on clicks: check again soon after the page changes, not only on the timer.
+  let soon = 0;
+  new MutationObserver(() => { if (!soon) soon = setTimeout(() => { soon = 0; paint(); }, 250); })
+    .observe(document, { childList: true, subtree: true });
   let seen = -1;
   const refresh = () => {
     paint();
