@@ -7,7 +7,7 @@ mod platform;
 mod tabs;
 
 use drift_core::commands::{self, Command};
-use drift_core::layout::{layout, Rect};
+use drift_core::layout::{self, layout, Rect};
 use drift_core::reveal::{panel_x, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
 use std::path::PathBuf;
@@ -53,6 +53,7 @@ pub struct App {
     tabs: tabs::Tabs,
     pads: tabs::PadContexts,
     proxy: EventLoopProxy<UserEvent>,
+    last_monitor_check: Instant,
 }
 
 fn data_dir() -> PathBuf {
@@ -251,6 +252,20 @@ impl App {
         }
     }
 
+    /// Monitor unplugged or resolution changed: move to the right monitor and re-fit.
+    fn check_monitors(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let all: Vec<(Rect, f64)> = target.available_monitors().map(|m| (monitor_rect(&m), m.scale_factor())).collect();
+        let rects: Vec<Rect> = all.iter().map(|(r, _)| *r).collect();
+        let primary = target.primary_monitor().map(|m| monitor_rect(&m));
+        let Some(m) = layout::pick_monitor(&rects, self.monitor, self.panel_rect(), primary) else { return };
+        let scale = all.iter().find(|(r, _)| *r == m).map(|(_, s)| *s).unwrap_or(self.scale);
+        if m != self.monitor || scale != self.scale {
+            self.monitor = m;
+            self.scale = scale;
+            self.relayout();
+        }
+    }
+
     /// One step of the reveal animation. Returns how long to wait before the next one.
     fn tick(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Duration {
         let now = self.now_ms();
@@ -299,6 +314,10 @@ impl App {
             }
         }
 
+        if self.last_monitor_check.elapsed() >= Duration::from_secs(1) {
+            self.last_monitor_check = Instant::now();
+            self.check_monitors(target);
+        }
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
             self.save_now();
         }
@@ -380,6 +399,7 @@ fn main() -> wry::Result<()> {
         tabs: tabs::Tabs::new(),
         pads: tabs::PadContexts::new(&data),
         proxy,
+        last_monitor_check: Instant::now(),
     };
     app.sync_tabs();
     app.refresh_ui();
@@ -402,12 +422,7 @@ fn main() -> wry::Result<()> {
                     app.focused = None;
                 }
             }
-            WindowEvent::ScaleFactorChanged { .. } => {
-                let (m, s) = pick_monitor(target);
-                app.monitor = m;
-                app.scale = s;
-                app.relayout();
-            }
+            WindowEvent::ScaleFactorChanged { .. } => app.check_monitors(target),
             WindowEvent::CloseRequested if window_id == app.window.id() => {
                 app.save_now();
                 *flow = ControlFlow::Exit;

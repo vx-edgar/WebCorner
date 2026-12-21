@@ -16,6 +16,20 @@ impl Rect {
     }
 }
 
+/// After a display change: the panel's monitor if it's still there (same rect, else same origin),
+/// else the one under the panel's centre, else the primary, else any.
+pub fn pick_monitor(monitors: &[Rect], current: Rect, panel: Rect, primary: Option<Rect>) -> Option<Rect> {
+    let (cx, cy) = ((panel.x + panel.w / 2) as f64, (panel.y + panel.h / 2) as f64);
+    monitors
+        .iter()
+        .find(|m| **m == current)
+        .or_else(|| monitors.iter().find(|m| (m.x, m.y) == (current.x, current.y)))
+        .or_else(|| monitors.iter().find(|m| m.contains(cx, cy)))
+        .copied()
+        .or(primary)
+        .or_else(|| monitors.first().copied())
+}
+
 pub const STRIP_W: i32 = 56;
 pub const TABBAR_H: i32 = 36;
 
@@ -50,6 +64,30 @@ mod tests {
         assert!(r.contains(19.9, 19.9));
         assert!(!r.contains(20.0, 15.0));
         assert!(!r.contains(9.9, 15.0));
+    }
+
+    const A: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+    const B: Rect = Rect { x: 1920, y: 0, w: 2560, h: 1440 };
+
+    #[test]
+    fn pick_monitor_keeps_the_panels_monitor() {
+        let panel = Rect { x: 4000, y: 0, w: 480, h: 1440 };
+        assert_eq!(pick_monitor(&[A, B], B, panel, Some(A)), Some(B));
+    }
+
+    #[test]
+    fn pick_monitor_follows_resolution_change_by_origin() {
+        let smaller = Rect { x: 1920, y: 0, w: 1280, h: 720 };
+        let panel = Rect { x: 4000, y: 0, w: 480, h: 1440 };
+        assert_eq!(pick_monitor(&[A, smaller], B, panel, Some(A)), Some(smaller));
+    }
+
+    #[test]
+    fn pick_monitor_falls_back_to_primary_when_unplugged() {
+        let panel = Rect { x: 4000, y: 0, w: 480, h: 1440 };
+        assert_eq!(pick_monitor(&[A], B, panel, Some(A)), Some(A));
+        assert_eq!(pick_monitor(&[A], B, panel, None), Some(A));
+        assert_eq!(pick_monitor(&[], B, panel, None), None);
     }
 
     #[test]
