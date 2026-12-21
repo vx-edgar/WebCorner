@@ -220,6 +220,24 @@ pub fn round_corners(window: &tao::window::Window, radius: f64) {
     window.set_has_shadow(true);
 }
 
+/// Clip a page's web view to rounded corners (`radius` in points; the layer keeps it across resizes).
+pub fn round_view(view: &wry::WebView, _w: i32, _h: i32, radius: i32) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use wry::WebViewExtMacOS;
+    let wv = view.webview();
+    let v = objc2::rc::Retained::as_ptr(&wv).cast::<AnyObject>();
+    let Some(v) = (unsafe { v.as_ref() }) else { return };
+    unsafe {
+        let _: () = msg_send![v, setWantsLayer: true];
+        let layer: *mut AnyObject = msg_send![v, layer];
+        if let Some(layer) = layer.as_ref() {
+            let _: () = msg_send![layer, setCornerRadius: radius as f64];
+            let _: () = msg_send![layer, setMasksToBounds: true];
+        }
+    }
+}
+
 /// Stay on screen when `give_back_focus` hides the app after the panel tucks away.
 pub fn keep_visible(window: &tao::window::Window) {
     use objc2::msg_send;

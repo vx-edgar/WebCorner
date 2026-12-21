@@ -188,10 +188,13 @@ impl Tabs {
             }
             }
         }
+        // Pages sit in a rounded card inside the panel, like the panel's own corners.
+        let radius = ((crate::material::RADIUS - 4.0) * crate::units::scale_of(window)).round() as i32;
         for (id, v) in &self.views {
             let at = shown.get(id);
             if let Some(r) = at {
                 let _ = v.set_bounds(crate::units::bounds(*r));
+                crate::platform::round_view(v, r.w, r.h, radius);
             }
             let _ = v.set_visible(at.is_some());
         }

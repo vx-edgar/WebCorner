@@ -209,5 +209,19 @@ pub fn round_corners(window: &tao::window::Window, _radius: f64) {
     };
 }
 
+/// Clip a page's web view to rounded corners. `w`/`h`/`radius` in physical pixels; redo after each resize.
+/// shortcut: a window region has no anti-aliasing, so the curve is slightly jagged; a DirectComposition
+/// clip would smooth it if that shows.
+pub fn round_view(view: &wry::WebView, w: i32, h: i32, radius: i32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    use wry::WebViewExtWindows;
+    let hwnd = HWND(view.hwnd().0);
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+        let _ = SetWindowRgn(hwnd, Some(rgn), true); // the system owns the region from here
+    }
+}
+
 /// Nothing to do: Windows only hides what we hide.
 pub fn keep_visible(_window: &tao::window::Window) {}
