@@ -69,7 +69,9 @@ jobs:
           mkdir -p dist
           ver=$(cargo metadata --format-version 1 --no-deps | python3 -c "import json,sys; print([p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='drift'][0])")
           cp "$(find target/packages -name '*.exe' | head -1)" "dist/Drift_${ver}_x64-setup.exe"
+      # The account's artifact storage can be full; installers still reach people through tagged releases.
       - if: hashFiles('app/Cargo.toml') != ''
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: drift-${{ matrix.target }}
