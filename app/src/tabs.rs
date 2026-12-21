@@ -86,7 +86,7 @@ pub fn is_pdf(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
 }
 
-/// PDF files dropped on the panel open in a tab; anything else is left to the view.
+/// PDF files dropped on the tab bar or pad strip open in a tab.
 pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDropEvent) -> bool {
     move |e| match e {
         wry::DragDropEvent::Drop { paths, .. } if paths.iter().any(|p| is_pdf(p)) => {
@@ -327,11 +327,8 @@ fn build_view(
                 NewWindowResponse::Deny
             }
         })
-        // Comms: a dropped file (PDFs too) goes to the chat, not into a WebPad tab.
-        .with_drag_drop_handler({
-            let pdfs = pdf_drop_handler(proxy.clone());
-            move |e| !comms && pdfs(e)
-        })
+        // No drop handler on pages: on Windows any handler makes wry turn off the page's own file drops
+        // (WhatsApp attachments). PDFs dropped on the tab bar or strip still open in a tab.
         .with_download_completed_handler({
             let p = proxy.clone();
             move |_url, path, ok| {
