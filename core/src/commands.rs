@@ -113,7 +113,9 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "shields": p.shields,
                 "notifications": p.notifications,
                 "favicon": host.map(|h| format!("https://{h}/favicon.ico")),
-                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "favicon": icon(&t.url)})).collect::<Vec<_>>(),
+                "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
+                "comms": p.comms,
+                "unread": p.tabs.iter().map(|t| crate::session::unread(&t.title)).sum::<u32>(),
                 "selected_tab": p.selected_tab,
             })
         })

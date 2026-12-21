@@ -90,6 +90,8 @@ pub struct Pad {
     pub notifications: bool,
     pub tabs: Vec<Tab>,
     pub selected_tab: Option<TabId>,
+    /// The permanent Comms pad: messengers' web apps as tabs. It can't be removed.
+    pub comms: bool,
 }
 
 impl Default for Pad {
@@ -102,6 +104,7 @@ impl Default for Pad {
             notifications: true,
             tabs: Vec::new(),
             selected_tab: None,
+            comms: false,
         }
     }
 }
@@ -157,7 +160,43 @@ fn new_tab_at(url: String) -> Tab {
     Tab { id: uuid::Uuid::new_v4(), url, ..Default::default() }
 }
 
+/// The messengers Comms starts with, as pinned tabs.
+pub const COMMS_APPS: [&str; 5] = [
+    "https://web.whatsapp.com/",
+    "https://www.messenger.com/",
+    "https://web.telegram.org/a/",
+    "https://www.instagram.com/direct/inbox/",
+    "https://teams.microsoft.com/",
+];
+
+/// "(3) WhatsApp" and "Inbox (3)" style titles: the unread count messengers put in the page title.
+pub fn unread(title: &str) -> u32 {
+    let t = title.trim();
+    let inner = t.strip_prefix('(').and_then(|r| r.split_once(')')).map(|(n, _)| n)
+        .or_else(|| t.strip_suffix(')').and_then(|r| r.rsplit_once('(')).map(|(_, n)| n));
+    inner.and_then(|n| n.trim().trim_end_matches('+').parse().ok()).unwrap_or(0)
+}
+
 impl Session {
+    /// Add the Comms pad, first, if this session doesn't have it yet.
+    pub fn ensure_comms(&mut self) {
+        if self.pads.iter().any(|p| p.comms) {
+            return;
+        }
+        let tabs: Vec<Tab> = COMMS_APPS.iter().map(|u| Tab { pinned: true, ..new_tab_at(u.to_string()) }).collect();
+        let pad = Pad {
+            id: uuid::Uuid::new_v4(),
+            home_url: COMMS_APPS[0].to_string(),
+            name: "Comms".into(),
+            selected_tab: tabs.first().map(|t| t.id),
+            tabs,
+            comms: true,
+            ..Pad::default()
+        };
+        self.selected_pad.get_or_insert(pad.id);
+        self.pads.insert(0, pad);
+    }
+
     fn pad_mut(&mut self, id: PadId) -> Option<&mut Pad> {
         self.pads.iter_mut().find(|p| p.id == id)
     }
@@ -186,7 +225,7 @@ impl Session {
     }
 
     pub fn remove_pad(&mut self, id: PadId) {
-        let Some(i) = self.pads.iter().position(|p| p.id == id) else { return };
+        let Some(i) = self.pads.iter().position(|p| p.id == id && !p.comms) else { return };
         self.pads.remove(i);
         if self.selected_pad == Some(id) {
             self.selected_pad = neighbour(i, self.pads.len()).map(|j| self.pads[j].id);
@@ -194,9 +233,11 @@ impl Session {
     }
 
     pub fn move_pad(&mut self, id: PadId, to_index: usize) {
-        let Some(i) = self.pads.iter().position(|p| p.id == id) else { return };
+        // Comms stays first, so Alt+1 always opens it.
+        let Some(i) = self.pads.iter().position(|p| p.id == id && !p.comms) else { return };
         let pad = self.pads.remove(i);
-        let to = to_index.min(self.pads.len());
+        let first = usize::from(self.pads.first().is_some_and(|p| p.comms));
+        let to = to_index.clamp(first, self.pads.len());
         self.pads.insert(to, pad);
     }
 
@@ -379,6 +420,40 @@ pub fn save(path: &Path, s: &Session) -> std::io::Result<()> {
     f.sync_all()?;
     drop(f);
     std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod comms_tests {
+    use super::*;
+
+    #[test]
+    fn comms_is_added_once_first_and_cannot_be_removed() {
+        let mut s = Session::default();
+        let other = s.add_pad("example.com").unwrap();
+        s.ensure_comms();
+        s.ensure_comms();
+        assert_eq!(s.pads.iter().filter(|p| p.comms).count(), 1);
+        let c = &s.pads[0];
+        assert!(c.comms && c.name == "Comms" && c.tabs.len() == COMMS_APPS.len() && c.tabs.iter().all(|t| t.pinned));
+        let id = c.id;
+        s.remove_pad(id);
+        assert!(s.pads.iter().any(|p| p.id == id));
+        s.move_pad(other, 0);
+        assert!(s.pads[0].comms, "nothing moves ahead of Comms");
+        s.move_pad(id, 1);
+        assert!(s.pads[0].comms, "Comms itself doesn't move");
+        s.remove_pad(other);
+        assert_eq!(s.pads.len(), 1);
+    }
+
+    #[test]
+    fn reads_unread_counts_from_titles() {
+        assert_eq!(unread("(3) WhatsApp"), 3);
+        assert_eq!(unread("Messenger (12)"), 12);
+        assert_eq!(unread("(99+) Telegram"), 99);
+        assert_eq!(unread("WhatsApp"), 0);
+        assert_eq!(unread("Notes (draft)"), 0);
+    }
 }
 
 #[cfg(test)]

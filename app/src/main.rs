@@ -724,6 +724,8 @@ fn main() -> wry::Result<()> {
             Session::default()
         }
     };
+    let mut session = session;
+    session.ensure_comms();
 
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();

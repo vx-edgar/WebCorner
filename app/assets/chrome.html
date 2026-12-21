@@ -25,6 +25,12 @@
   .pad img { width:22px; height:22px; border-radius:4px; }
   .pad.sel { box-shadow:inset 0 0 0 2px var(--acc); }
   .pad.drop { box-shadow:inset 0 0 0 2px var(--dim); }
+  .pad svg { width:22px; height:22px; fill:none; stroke:var(--fg); stroke-width:1.8; stroke-linejoin:round; }
+  .badge { position:absolute; top:-4px; right:-4px; min-width:16px; height:16px; padding:0 4px; box-sizing:border-box; border-radius:8px;
+    background:#e5484d; color:#fff; font-size:10px; font-weight:700; line-height:16px; text-align:center; text-transform:none; }
+  .tab .badge { position:static; flex:none; }
+  .tab.pinned, body.vtabs.tcol .tab { position:relative; }
+  .tab.pinned .badge, body.vtabs.tcol .tab .badge { position:absolute; top:-5px; right:-5px; }
   .icon { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--dim); }
   .icon:hover { background:#2a2d33; color:var(--fg); }
   .icon.on { color:var(--acc); }
@@ -248,14 +254,18 @@
     b.className = "pad" + (p.id === S.selected_pad ? " sel" : "");
     b.title = p.name;
     const letter = () => { b.textContent = (p.name || "?").charAt(0); };
-    if (p.favicon) {
+    if (p.comms) {
+      b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+    } else if (p.favicon) {
       const img = document.createElement("img");
       img.src = p.favicon;
       img.onerror = letter;
       b.appendChild(img);
     } else letter();
     b.onclick = () => send({ cmd: "select_pad", pad: p.id });
-    b.oncontextmenu = e => { e.preventDefault(); menuPad = p.id; openMenu($("padmenu"), b); };
+    if (p.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = p.unread > 99 ? "99+" : p.unread; b.appendChild(n); }
+    // Comms is permanent: no Remove menu.
+    b.oncontextmenu = e => { e.preventDefault(); if (p.comms) return; menuPad = p.id; openMenu($("padmenu"), b); };
     b.draggable = true;
     b.ondragstart = () => { dragId = p.id; };
     b.ondragover = e => { e.preventDefault(); b.classList.add("drop"); };
@@ -275,9 +285,9 @@
       fav = document.createElement("img");
       fav.className = "fav";
       fav.src = t.favicon;
-      fav.onerror = () => { fav.remove(); b.classList.add("nofav"); if (S.tabs_collapsed) label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); };
+      fav.onerror = () => { fav.remove(); b.classList.add("nofav"); if (S.tabs_collapsed) label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); };
     } else b.classList.add("nofav");
-    if (S.vertical_tabs && S.tabs_collapsed) { b.title = (t.title || t.url); if (!fav) label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); }
+    if (S.vertical_tabs && S.tabs_collapsed) { b.title = (t.title || t.url); if (!fav) label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); }
     const x = document.createElement("button");
     x.className = "x";
     x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -293,9 +303,10 @@
     b.ondragend = () => { dragTab = null; };
     if (t.pinned) {
       b.classList.add("pinned");
-      label.textContent = (t.title || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
+      label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
       b.append(...(fav ? [fav] : []), label);
     } else b.append(...(fav ? [fav] : []), label, x);
+    if (t.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = t.unread > 99 ? "99+" : t.unread; label.after(n); }
     if (t.group && collapsed.has(t.group) && t.id !== p.selected_tab) b.classList.add("hid");
     if (t.asleep) { b.classList.add("asleep"); b.title = "Hibernated: click to wake. " + t.url; }
     return b;
