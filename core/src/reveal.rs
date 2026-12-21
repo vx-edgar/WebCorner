@@ -3,6 +3,8 @@ pub use crate::layout::Rect;
 use crate::session::Edge;
 
 pub const EDGE_PX: f64 = 2.0;
+/// Corner hot spots: a square this big at the corner.
+pub const CORNER_PX: f64 = 6.0;
 pub const DWELL_MS: u64 = 100;
 pub const LEAVE_GRACE_MS: u64 = 400;
 pub const SLIDE_MS: u64 = 180;
@@ -45,19 +47,24 @@ impl Default for Reveal {
 }
 
 fn in_edge_zone(edge: Edge, m: Rect, (x, y): (f64, f64)) -> bool {
-    let (top, bottom) = (m.y as f64, (m.y + m.h) as f64);
-    if y < top || y >= bottom {
+    if !m.contains(x, y) {
         return false;
     }
+    let near_l = x < m.x as f64 + EDGE_PX;
+    let near_r = x >= (m.x + m.w) as f64 - EDGE_PX;
+    let near_t = y < m.y as f64 + EDGE_PX;
+    let near_b = y >= (m.y + m.h) as f64 - EDGE_PX;
+    let corner = |cx: f64, cy: f64| (x - cx).abs() < CORNER_PX && (y - cy).abs() < CORNER_PX;
+    let (l, t, r, b) = (m.x as f64, m.y as f64, (m.x + m.w) as f64, (m.y + m.h) as f64);
     match edge {
-        Edge::Right => {
-            let r = (m.x + m.w) as f64;
-            x >= r - EDGE_PX && x < r
-        }
-        Edge::Left => {
-            let l = m.x as f64;
-            x >= l && x < l + EDGE_PX
-        }
+        Edge::Right => near_r,
+        Edge::Left => near_l,
+        Edge::Top => near_t,
+        Edge::Bottom => near_b,
+        Edge::TopLeft => corner(l, t),
+        Edge::TopRight => corner(r, t),
+        Edge::BottomLeft => corner(l, b),
+        Edge::BottomRight => corner(r, b),
     }
 }
 
@@ -164,13 +171,37 @@ impl Reveal {
     }
 }
 
-/// Window x for a panel of `width` on `monitor` at slide `progress`.
-pub fn panel_x(edge: Edge, monitor: Rect, width: i32, progress: f32) -> i32 {
-    let travel = (width as f32 * progress.clamp(0.0, 1.0)).round() as i32;
-    match edge {
-        Edge::Right => monitor.x + monitor.w - travel,
-        Edge::Left => monitor.x - width + travel,
-    }
+/// Where the panel sits when fully shown: `w`×`h` (shrunk to fit) inside the work `area`, against
+/// the hot spot's side or corner, centred along a side.
+pub fn shown_rect(edge: Edge, area: Rect, w: i32, h: i32) -> Rect {
+    let (w, h) = (w.min(area.w), h.min(area.h));
+    let (l, r, cx) = (area.x, area.x + area.w - w, area.x + (area.w - w) / 2);
+    let (t, b, cy) = (area.y, area.y + area.h - h, area.y + (area.h - h) / 2);
+    let (x, y) = match edge {
+        Edge::Right => (r, cy),
+        Edge::Left => (l, cy),
+        Edge::Top => (cx, t),
+        Edge::Bottom => (cx, b),
+        Edge::TopLeft => (l, t),
+        Edge::TopRight => (r, t),
+        Edge::BottomLeft => (l, b),
+        Edge::BottomRight => (r, b),
+    };
+    Rect { x, y, w, h }
+}
+
+/// Window position at slide `progress`: it slides out past the monitor's edge, sideways for
+/// left/right sides and corners, vertically for top/bottom.
+pub fn panel_pos(edge: Edge, monitor: Rect, shown: Rect, progress: f32) -> (i32, i32) {
+    let hidden = match edge {
+        Edge::Top => (shown.x, monitor.y - shown.h),
+        Edge::Bottom => (shown.x, monitor.y + monitor.h),
+        e if e.strip_left() => (monitor.x - shown.w, shown.y),
+        _ => (monitor.x + monitor.w, shown.y),
+    };
+    let p = progress.clamp(0.0, 1.0);
+    let lerp = |a: i32, b: i32| a + ((b - a) as f32 * p).round() as i32;
+    (lerp(hidden.0, shown.x), lerp(hidden.1, shown.y))
 }
 
 #[cfg(test)]
@@ -346,12 +377,51 @@ mod tests {
     }
 
     #[test]
-    fn panel_x_positions() {
-        assert_eq!(panel_x(Edge::Right, MON, 480, 0.0), 1920);
-        assert_eq!(panel_x(Edge::Right, MON, 480, 1.0), 1440);
-        assert_eq!(panel_x(Edge::Left, MON, 480, 0.0), -480);
-        assert_eq!(panel_x(Edge::Left, MON, 480, 1.0), 0);
+    fn corner_hot_spot_only_fires_in_its_corner() {
+        let mut r = Reveal::new();
+        run(&mut r, Edge::TopRight, 0, 500, |t| inp(t, (1919.0, 500.0)));
+        assert_eq!(r.phase, Phase::Hidden, "middle of the right edge is not the corner");
+        run(&mut r, Edge::TopRight, 600, 710, |t| inp(t, (1917.0, 2.0)));
+        assert!(is_showing(r.phase));
+        let mut r = Reveal::new();
+        run(&mut r, Edge::BottomLeft, 0, 110, |t| inp(t, (0.0, 1079.0)));
+        assert!(is_showing(r.phase));
+    }
+
+    #[test]
+    fn top_and_bottom_edges() {
+        let mut r = Reveal::new();
+        run(&mut r, Edge::Bottom, 0, 110, |t| inp(t, (900.0, 1079.0)));
+        assert!(is_showing(r.phase));
+        let mut r = Reveal::new();
+        run(&mut r, Edge::Top, 0, 500, |t| inp(t, (900.0, 1079.0)));
+        assert_eq!(r.phase, Phase::Hidden);
+    }
+
+    // A 1920x1080 monitor whose taskbar takes the bottom 48 px.
+    const AREA: Rect = Rect { x: 0, y: 0, w: 1920, h: 1032 };
+
+    #[test]
+    fn shown_rect_stays_in_work_area() {
+        assert_eq!(shown_rect(Edge::Right, AREA, 480, 720), Rect { x: 1440, y: 156, w: 480, h: 720 });
+        assert_eq!(shown_rect(Edge::BottomLeft, AREA, 480, 720), Rect { x: 0, y: 312, w: 480, h: 720 });
+        assert_eq!(shown_rect(Edge::Top, AREA, 480, 720), Rect { x: 720, y: 0, w: 480, h: 720 });
+        // Too big: shrunk to the work area, never over the taskbar.
+        assert_eq!(shown_rect(Edge::Bottom, AREA, 3000, 2000), AREA);
+    }
+
+    #[test]
+    fn panel_pos_slides_from_its_side() {
+        let s = shown_rect(Edge::Right, AREA, 480, 720);
+        assert_eq!(panel_pos(Edge::Right, MON, s, 0.0), (1920, 156));
+        assert_eq!(panel_pos(Edge::Right, MON, s, 1.0), (1440, 156));
+        let s = shown_rect(Edge::TopLeft, AREA, 480, 720);
+        assert_eq!(panel_pos(Edge::TopLeft, MON, s, 0.0), (-480, 0));
+        let s = shown_rect(Edge::Bottom, AREA, 480, 720);
+        assert_eq!(panel_pos(Edge::Bottom, MON, s, 0.0), (720, 1080));
+        assert_eq!(panel_pos(Edge::Bottom, MON, s, 1.0), (720, 312));
         let second = Rect { x: 1920, y: 0, w: 2560, h: 1440 };
-        assert_eq!(panel_x(Edge::Right, second, 480, 1.0), 4000);
+        let s = shown_rect(Edge::Right, second, 480, 720);
+        assert_eq!(panel_pos(Edge::Right, second, s, 1.0), (4000, 360));
     }
 }

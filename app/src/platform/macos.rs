@@ -137,3 +137,24 @@ pub fn attach_shields(view: &wry::WebView, on: bool) {
     });
     CONTROLLERS.with(|cs| cs.borrow_mut().push(Weak::from_retained(&c)));
 }
+
+/// The monitor's rect minus menu bar and Dock, in logical points with a top-left origin like tao's.
+pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
+    use objc2_app_kit::NSScreen;
+    use objc2_foundation::NSRect;
+    let Some(mtm) = MainThreadMarker::new() else { return m };
+    let screens = NSScreen::screens(mtm);
+    let Some(primary_h) = screens.firstObject().map(|s| s.frame().size.height) else { return m };
+    // Cocoa's origin is the primary screen's bottom-left, y up.
+    let flip = |r: NSRect| drift_core::layout::Rect {
+        x: r.origin.x.round() as i32,
+        y: (primary_h - r.origin.y - r.size.height).round() as i32,
+        w: r.size.width.round() as i32,
+        h: r.size.height.round() as i32,
+    };
+    let found = screens.iter().find(|s| {
+        let f = flip(s.frame());
+        (f.x, f.y) == (m.x, m.y)
+    });
+    found.map_or(m, |s| flip(s.visibleFrame()))
+}

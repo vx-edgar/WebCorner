@@ -1,6 +1,6 @@
 [package]
 name = "drift"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "An edge-reveal browser"
 
@@ -20,12 +20,13 @@ window-vibrancy = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Graphics_Gdi"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSError"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSError", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSScreen", "objc2-core-foundation"] }
 objc2-web-kit = { version = "0.3", features = ["WKContentRuleList", "WKContentRuleListStore", "WKUserContentController", "block2"] }
 
 [package.metadata.packager]

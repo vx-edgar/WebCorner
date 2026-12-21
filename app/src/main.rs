@@ -9,13 +9,13 @@ mod units;
 
 use drift_core::commands::{self, Command};
 use drift_core::layout::{self, layout, Rect};
-use drift_core::reveal::{panel_x, Inputs, Phase, Reveal};
+use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
-use tao::window::{Window, WindowBuilder, WindowId};
+use tao::window::{ResizeDirection, Window, WindowBuilder, WindowId};
 use wry::{WebView, WebViewBuilder};
 
 #[derive(Debug)]
@@ -34,6 +34,8 @@ pub enum UserEvent {
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// Smallest panel, in logical pixels.
+const MIN_SIZE: (f64, f64) = (360.0, 320.0);
 
 pub struct App {
     window: Window,
@@ -49,6 +51,10 @@ pub struct App {
     /// Which of our windows has focus, if any.
     focused: Option<WindowId>,
     monitor: Rect,
+    /// The monitor minus taskbar, Dock and menu bar.
+    area: Rect,
+    /// The window's current size in screen units.
+    win: (i32, i32),
     scale: f64,
     start: Instant,
     dirty_since: Option<Instant>,
@@ -80,14 +86,11 @@ impl App {
         self.start.elapsed().as_millis() as u64
     }
 
-    fn width_px(&self) -> i32 {
-        (self.session.settings.panel_width as f64 * self.scale).round() as i32
-    }
-
     /// The panel's rect on screen when fully shown.
     fn panel_rect(&self) -> Rect {
-        let w = self.width_px();
-        Rect { x: panel_x(self.session.settings.edge, self.monitor, w, 1.0), y: self.monitor.y, w, h: self.monitor.h }
+        let st = &self.session.settings;
+        let px = |v: u32| (v as f64 * self.scale).round() as i32;
+        shown_rect(st.edge, self.area, px(st.panel_width), px(st.panel_height))
     }
 
     fn refresh_ui(&self) {
@@ -106,19 +109,36 @@ impl App {
         self.dirty_since = None;
     }
 
-    /// Size the window and its views to the monitor; position it for the current slide progress.
+    /// Size the window and its views from the settings; position it for the current slide progress.
     fn relayout(&mut self) {
-        let (w, h) = (self.width_px(), self.monitor.h);
-        self.window.set_inner_size(units::size(w, h));
+        let r = self.panel_rect();
+        self.window.set_inner_size(units::size(r.w, r.h));
+        self.fit_views((r.w, r.h));
+        self.place();
+    }
+
+    fn fit_views(&mut self, (w, h): (i32, i32)) {
+        self.win = (w, h);
         let _ = self.chrome.set_bounds(units::bounds(Rect { x: 0, y: 0, w, h }));
         self.sync_tabs();
-        self.place();
+    }
+
+    /// The user dragged a border: keep the new size; the next show re-anchors it to the hot spot.
+    fn on_resized(&mut self, size: (i32, i32)) {
+        if size == self.win || size.0 < 50 || size.1 < 50 {
+            return; // our own set_inner_size, or a transient
+        }
+        self.fit_views(size);
+        let st = &mut self.session.settings;
+        st.panel_width = (size.0 as f64 / self.scale).round() as u32;
+        st.panel_height = (size.1 as f64 / self.scale).round() as u32;
+        self.mark_dirty();
     }
 
     fn place(&self) {
         let p = self.reveal.progress(self.now_ms());
-        let x = panel_x(self.session.settings.edge, self.monitor, self.width_px(), p);
-        self.window.set_outer_position(units::pos(x, self.monitor.y));
+        let (x, y) = panel_pos(self.session.settings.edge, self.monitor, self.panel_rect(), p);
+        self.window.set_outer_position(units::pos(x, y));
     }
 
     fn sync_tabs(&mut self) {
@@ -128,7 +148,7 @@ impl App {
 
     /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
-        layout(self.session.settings.edge, self.width_px(), self.monitor.h).content
+        layout(self.session.settings.edge, self.win.0, self.win.1).content
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
@@ -200,6 +220,8 @@ impl App {
                 if let Some(c) = commands::parse(&body) {
                     self.editing = false; // the click moved focus out of the page
                     self.apply(c, target, flow);
+                } else if let Some(dir) = resize_message(&body) {
+                    let _ = self.window.drag_resize_window(dir); // macOS: unsupported, its native borders resize
                 } else if let Some(b) = editing_message(&body) {
                     self.editing = b;
                 } else if let Some(open) = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("menu")?.as_bool()) {
@@ -258,8 +280,10 @@ impl App {
         let primary = target.primary_monitor().map(|m| units::monitor_rect(&m));
         let Some(m) = layout::pick_monitor(&rects, self.monitor, self.panel_rect(), primary) else { return };
         let scale = all.iter().find(|(r, _)| *r == m).map(|(_, s)| *s).unwrap_or(self.scale);
-        if m != self.monitor || scale != self.scale {
+        let area = platform::work_area(m);
+        if m != self.monitor || scale != self.scale || area != self.area {
             self.monitor = m;
+            self.area = area;
             self.scale = scale;
             self.relayout();
         }
@@ -283,7 +307,8 @@ impl App {
             now_ms: now,
             pointer,
             monitor: self.monitor,
-            panel: self.panel_rect(),
+            // Shown: where the window really is, which differs from panel_rect() after a resize drag.
+            panel: if matches!(self.reveal.phase, Phase::Shown) { units::window_rect(&self.window) } else { self.panel_rect() },
             editing: self.editing,
             popup_open: false,
             pinned: self.stay,
@@ -292,7 +317,8 @@ impl App {
         self.reveal.tick(self.session.settings.edge, &inputs);
 
         let phase = self.reveal.phase;
-        if phase != self.last_phase {
+        let changed = phase != self.last_phase;
+        if changed {
             match phase {
                 Phase::Showing { .. } if matches!(self.last_phase, Phase::Hidden) => {
                     platform::before_show(target);
@@ -309,7 +335,7 @@ impl App {
             }
             self.last_phase = phase;
         }
-        if !matches!(phase, Phase::Hidden) {
+        if changed || matches!(phase, Phase::Showing { .. } | Phase::Hiding { .. }) {
             self.place();
         }
         if self.reveal.wants_focus() {
@@ -340,6 +366,22 @@ impl App {
     }
 }
 
+/// `{"resize":"nw"}` from chrome.html: a mouse-down on the panel's border.
+fn resize_message(body: &str) -> Option<ResizeDirection> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    Some(match v.get("resize")?.as_str()? {
+        "n" => ResizeDirection::North,
+        "s" => ResizeDirection::South,
+        "e" => ResizeDirection::East,
+        "w" => ResizeDirection::West,
+        "ne" => ResizeDirection::NorthEast,
+        "nw" => ResizeDirection::NorthWest,
+        "se" => ResizeDirection::SouthEast,
+        "sw" => ResizeDirection::SouthWest,
+        _ => return None,
+    })
+}
+
 /// `{"editing":true}` from chrome.html or editing.js.
 pub fn editing_message(body: &str) -> Option<bool> {
     serde_json::from_str::<serde_json::Value>(body).ok()?.get("editing")?.as_bool()
@@ -364,17 +406,22 @@ fn main() -> wry::Result<()> {
     let proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
 
     let (monitor, scale) = pick_monitor(&event_loop);
-    let width = (session.settings.panel_width as f64 * scale).round() as i32;
+    let area = platform::work_area(monitor);
+    let px = |v: f64| (v * scale).round() as i32;
+    let st = &session.settings;
+    let shown = shown_rect(st.edge, area, px(st.panel_width as f64), px(st.panel_height as f64));
+    let (x, y) = panel_pos(st.edge, monitor, shown, 0.0);
     let builder = WindowBuilder::new()
         .with_title("Drift")
         .with_decorations(false)
         .with_always_on_top(true)
-        .with_resizable(false)
+        .with_resizable(true)
+        .with_min_inner_size(units::size(px(MIN_SIZE.0), px(MIN_SIZE.1)))
         .with_transparent(true)
         .with_visible(false)
         .with_visible_on_all_workspaces(true)
-        .with_inner_size(units::size(width, monitor.h))
-        .with_position(units::pos(panel_x(session.settings.edge, monitor, width, 0.0), monitor.y));
+        .with_inner_size(units::size(shown.w, shown.h))
+        .with_position(units::pos(x, y));
     let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
     let applied = material::apply(&window, session.settings.material);
 
@@ -382,7 +429,7 @@ fn main() -> wry::Result<()> {
     let chrome = WebViewBuilder::new()
         .with_html(include_str!("../assets/chrome.html"))
         .with_transparent(true)
-        .with_bounds(units::bounds(Rect { x: 0, y: 0, w: width, h: monitor.h }))
+        .with_bounds(units::bounds(Rect { x: 0, y: 0, w: shown.w, h: shown.h }))
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         })
@@ -406,6 +453,8 @@ fn main() -> wry::Result<()> {
         fg_at_show: None,
         focused: None,
         monitor,
+        area,
+        win: (shown.w, shown.h),
         scale,
         start: Instant::now(),
         dirty_since: None,
@@ -437,6 +486,7 @@ fn main() -> wry::Result<()> {
                 }
             }
             WindowEvent::ScaleFactorChanged { .. } => app.check_monitors(target),
+            WindowEvent::Resized(size) if window_id == app.window.id() => app.on_resized(units::from_physical(&app.window, size)),
             WindowEvent::CloseRequested if window_id == app.window.id() => {
                 app.save_now();
                 *flow = ControlFlow::Exit;

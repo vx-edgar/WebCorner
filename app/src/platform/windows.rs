@@ -109,3 +109,19 @@ pub fn attach_shields(view: &wry::WebView, on: bool) {
         }
     }
 }
+
+/// The monitor's rect minus the taskbar, in physical pixels.
+pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONULL};
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let ok = unsafe {
+        let h = MonitorFromPoint(POINT { x: m.x + m.w / 2, y: m.y + m.h / 2 }, MONITOR_DEFAULTTONULL);
+        !h.is_invalid() && GetMonitorInfoW(h, &mut mi).as_bool()
+    };
+    if !ok {
+        return m;
+    }
+    let r = mi.rcWork;
+    drift_core::layout::Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
+}

@@ -9,9 +9,22 @@ pub type TabId = uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 pub enum Edge {
     Left,
+    Top,
+    Bottom,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
     #[default]
     #[serde(other)] // unknown values from a newer build; must stay last
     Right,
+}
+
+impl Edge {
+    /// The pad strip sits on this side of the panel; top and bottom panels keep it on the right.
+    pub fn strip_left(self) -> bool {
+        matches!(self, Edge::Left | Edge::TopLeft | Edge::BottomLeft)
+    }
 }
 
 /// Window backdrop. Auto = Mica on Windows, Frosted on macOS.
@@ -34,12 +47,13 @@ pub enum Material {
 pub struct Settings {
     pub edge: Edge,
     pub panel_width: u32,
+    pub panel_height: u32,
     pub material: Material,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, material: Material::Auto }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, material: Material::Auto }
     }
 }
 
@@ -454,7 +468,7 @@ mod tests {
     fn unknown_enum_values_from_newer_builds_fall_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.json");
-        std::fs::write(&path, r#"{"settings":{"edge":"top","material":"holo"},"pads":[]}"#).unwrap();
+        std::fs::write(&path, r#"{"settings":{"edge":"middle","material":"holo"},"pads":[]}"#).unwrap();
         let s = load(&path).unwrap();
         assert_eq!(s.settings.edge, Edge::Right);
         assert_eq!(s.settings.material, Material::Auto);

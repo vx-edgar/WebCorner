@@ -45,6 +45,10 @@
   #empty { position:fixed; top:var(--bar); bottom:0; display:flex; align-items:center; justify-content:center;
     color:var(--dim); text-align:center; padding:24px; }
   body.right #empty { left:0; right:var(--strip); } body.left #empty { left:var(--strip); right:0; }
+  .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
+  #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
+  .menu #spots button { text-align:center; padding:5px 0; background:#2a2d33; }
+  .menu #spots button.on { background:var(--acc); color:#111; }
 </style>
 </head>
 <body class="right">
@@ -68,8 +72,12 @@
 
 <div class="menu" id="addmenu"><input id="url" placeholder="Site address, e.g. gmail.com" spellcheck="false"></div>
 <div class="menu" id="gearmenu">
-  <button data-edge="left">Dock on the left edge</button>
-  <button data-edge="right">Dock on the right edge</button>
+  <div class="lbl">Hot spot: where the pointer opens Drift</div>
+  <div id="spots">
+    <button data-edge="top_left" title="Top-left corner">◤</button><button data-edge="top" title="Top edge">▲</button><button data-edge="top_right" title="Top-right corner">◥</button>
+    <button data-edge="left" title="Left edge">◀</button><span></span><button data-edge="right" title="Right edge">▶</button>
+    <button data-edge="bottom_left" title="Bottom-left corner">◣</button><button data-edge="bottom" title="Bottom edge">▼</button><button data-edge="bottom_right" title="Bottom-right corner">◢</button>
+  </div>
   <hr><div id="materials"></div><hr>
   <button id="quit">Quit</button>
 </div>
@@ -81,6 +89,21 @@
   const send = o => window.ipc.postMessage(JSON.stringify(o));
   let S = { pads: [], selected_pad: null, stay: false, edge: "right" };
   const cur = () => S.pads.find(p => p.id === S.selected_pad);
+  const side = () => /left/.test(S.edge) ? "left" : "right";
+
+  // Dragging the panel's border resizes it (the page view is inset so this margin stays ours).
+  const GRIP = 5;
+  const gripDir = e => {
+    const v = e.clientY < GRIP ? "n" : e.clientY >= innerHeight - GRIP ? "s" : "";
+    const h = e.clientX < GRIP ? "w" : e.clientX >= innerWidth - GRIP ? "e" : "";
+    return v + h;
+  };
+  const CURSORS = { n: "ns", s: "ns", e: "ew", w: "ew", ne: "nesw", sw: "nesw", nw: "nwse", se: "nwse" };
+  addEventListener("mousemove", e => { const d = gripDir(e); document.documentElement.style.cursor = d ? CURSORS[d] + "-resize" : ""; });
+  addEventListener("mousedown", e => {
+    const d = gripDir(e);
+    if (d && e.button === 0) { e.preventDefault(); e.stopPropagation(); window.ipc.postMessage(JSON.stringify({ resize: d })); }
+  }, true);
 
   // Keep the panel open while typing here, same as in pages.
   const editable = e => e.target.matches && e.target.matches("input, textarea, [contenteditable]");
@@ -97,7 +120,7 @@
     m.classList.add("open");
     setMenu(true);
     const w = m.offsetWidth, h = m.offsetHeight;
-    let x = S.edge === "right" ? r.left - w - 6 : r.right + 6;
+    let x = side() === "right" ? r.left - w - 6 : r.right + 6;
     m.style.left = Math.max(4, x) + "px";
     m.style.top = Math.min(innerHeight - h - 4, r.top) + "px";
   }
@@ -176,9 +199,12 @@
 
   window.render = state => {
     S = state;
-    document.body.className = S.edge + (S.material === "plain" ? "" : " glass");
+    document.body.className = side() + (S.material === "plain" ? "" : " glass");
     renderMaterials();
-    $("tuck").firstChild.innerHTML = S.edge === "right" ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
+    document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
+    const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };
+    const dir = S.edge === "top" || S.edge === "bottom" ? S.edge : side();
+    $("tuck").firstChild.innerHTML = `<path d="${TUCK[dir]}"/>`;
     $("pads").replaceChildren(...S.pads.map(padButton));
     $("stay").classList.toggle("on", S.stay);
     const p = cur();

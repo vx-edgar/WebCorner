@@ -6,6 +6,7 @@ use drift_core::layout::Rect;
 use tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::monitor::MonitorHandle;
+use tao::window::Window;
 
 const LOGICAL: bool = cfg!(target_os = "macos");
 
@@ -46,4 +47,27 @@ pub fn size(w: i32, h: i32) -> Size {
 
 pub fn bounds(r: Rect) -> wry::Rect {
     wry::Rect { position: pos(r.x, r.y), size: size(r.w, r.h) }
+}
+
+/// A window size from tao's Resized event, in screen units.
+pub fn from_physical(w: &Window, s: PhysicalSize<u32>) -> (i32, i32) {
+    if LOGICAL {
+        let l = s.to_logical::<f64>(w.scale_factor());
+        (l.width.round() as i32, l.height.round() as i32)
+    } else {
+        (s.width as i32, s.height as i32)
+    }
+}
+
+/// Where the window is on screen now.
+pub fn window_rect(w: &Window) -> Rect {
+    let p = w.outer_position().unwrap_or_default();
+    let (x, y) = if LOGICAL {
+        let l = p.to_logical::<f64>(w.scale_factor());
+        (l.x.round() as i32, l.y.round() as i32)
+    } else {
+        (p.x, p.y)
+    };
+    let (sw, sh) = from_physical(w, w.outer_size());
+    Rect { x, y, w: sw, h: sh }
 }
