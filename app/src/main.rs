@@ -171,6 +171,13 @@ impl App {
             }
             Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
+            Command::Navigate { tab, url } => {
+                let Some(url) = session::address_to_url(&url) else { return };
+                s.set_tab_url(tab, &url);
+                if let Some(v) = self.tabs.get(tab) {
+                    let _ = v.load_url(&url);
+                }
+            }
             Command::SetShields { pad, on } => {
                 s.set_shields(pad, on);
                 self.tabs.drop_pad(&self.session, pad); // rebuilt with or without blocking

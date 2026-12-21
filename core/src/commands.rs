@@ -13,6 +13,8 @@ pub enum Command {
     NewTab { pad: PadId },
     CloseTab { pad: PadId, tab: TabId },
     SelectTab { pad: PadId, tab: TabId },
+    /// From the address bar: a site or a search, loaded in `tab`.
+    Navigate { tab: TabId, url: String },
     SetShields { pad: PadId, on: bool },
     SetNotifications { pad: PadId, on: bool },
     ToggleStay,
@@ -66,6 +68,10 @@ mod tests {
         assert_eq!(parse(r#"{"cmd":"set_material","material":"mica"}"#), Some(Command::SetMaterial { material: Material::Mica }));
         let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
         assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
+    }
+    #[test] fn parses_navigate() {
+        let id = uuid::Uuid::new_v4();
+        assert_eq!(parse(&format!(r#"{{"cmd":"navigate","tab":"{id}","url":"x.com"}}"#)), Some(Command::Navigate { tab: id, url: "x.com".into() }));
     }
     #[test] fn parses_tuck_and_stay() {
         assert_eq!(parse(r#"{"cmd":"tuck"}"#), Some(Command::Tuck));

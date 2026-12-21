@@ -45,6 +45,9 @@
   #empty { position:fixed; top:var(--bar); bottom:0; display:flex; align-items:center; justify-content:center;
     color:var(--dim); text-align:center; padding:24px; }
   body.right #empty { left:0; right:var(--strip); } body.left #empty { left:var(--strip); right:0; }
+  #addr { display:none; flex:1; min-width:0; height:26px; border-radius:7px; background:#17181b; border:1px solid #3a3e46;
+    color:var(--fg); padding:0 10px; outline:none; user-select:text; font:inherit; }
+  #bar.editing #tabs { display:none; } #bar.editing #addr { display:block; }
   .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
   #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
   .menu #spots button { text-align:center; padding:5px 0; background:#2a2d33; }
@@ -64,6 +67,7 @@
   <button class="icon" id="fwd" title="Forward"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
   <button class="icon" id="reload" title="Reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/></svg></button>
   <div id="tabs"></div>
+  <input id="addr" spellcheck="false" placeholder="Search or enter address">
   <button class="icon" id="newtab" title="New tab"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
   <button class="icon" id="shield" title="Shields for this pad"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg></button>
   <button class="icon" id="bell" title="Notifications for this pad"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg></button>
@@ -159,6 +163,22 @@
   let menuPad = null;
   $("rmpad").onclick = () => { if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
 
+  // Clicking a tab turns the tab row into an address bar for it.
+  let addrTab = null;
+  function showAddr(t) {
+    addrTab = t.id;
+    $("bar").classList.add("editing");
+    $("addr").value = t.url;
+    $("addr").focus();
+    $("addr").select();
+  }
+  function hideAddr() { addrTab = null; $("bar").classList.remove("editing"); }
+  $("addr").onkeydown = e => {
+    if (e.key === "Enter" && $("addr").value.trim() && addrTab) { send({ cmd: "navigate", tab: addrTab, url: $("addr").value }); $("addr").blur(); }
+    else if (e.key === "Escape") $("addr").blur();
+  };
+  $("addr").onblur = hideAddr;
+
   let dragId = null;
   function padButton(p, i) {
     const b = document.createElement("button");
@@ -191,7 +211,7 @@
     x.className = "x";
     x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.onclick = e => { e.stopPropagation(); send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
-    b.onclick = () => send({ cmd: "select_tab", pad: p.id, tab: t.id });
+    b.onclick = () => { if (t.id !== p.selected_tab) send({ cmd: "select_tab", pad: p.id, tab: t.id }); showAddr(t); };
     b.onauxclick = e => { if (e.button === 1) send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
     b.append(label, x);
     return b;

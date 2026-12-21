@@ -120,6 +120,19 @@ pub fn normalize_url(input: &str) -> Option<String> {
     Some(u.to_string())
 }
 
+/// What the address bar typed: a site address, else a DuckDuckGo search.
+pub fn address_to_url(input: &str) -> Option<String> {
+    let t = input.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let looks_like_site = !t.contains(char::is_whitespace) && (t.contains("://") || t.contains('.') || t.starts_with("localhost"));
+    if let Some(u) = normalize_url(t).filter(|_| looks_like_site) {
+        return Some(u);
+    }
+    url::Url::parse_with_params("https://duckduckgo.com/", &[("q", t)]).ok().map(|u| u.to_string())
+}
+
 /// After removing index `i` from a list now of length `len`: right neighbour, else left, else none.
 fn neighbour(i: usize, len: usize) -> Option<usize> {
     if len == 0 { None } else { Some(i.min(len - 1)) }
@@ -288,6 +301,16 @@ mod tests {
         let t1 = s.new_tab(p, "b.com").unwrap();
         let t2 = s.new_tab(p, "c.com").unwrap();
         (s, p, vec![t0, t1, t2])
+    }
+
+    #[test]
+    fn address_bar_sites_and_searches() {
+        assert_eq!(address_to_url("github.com/pulls").as_deref(), Some("https://github.com/pulls"));
+        assert_eq!(address_to_url("localhost:3000").as_deref(), Some("https://localhost:3000/"));
+        assert_eq!(address_to_url("rust tao crate").as_deref(), Some("https://duckduckgo.com/?q=rust+tao+crate"));
+        assert_eq!(address_to_url("weather").as_deref(), Some("https://duckduckgo.com/?q=weather"));
+        assert_eq!(address_to_url("javascript:alert(1)").as_deref(), Some("https://duckduckgo.com/?q=javascript%3Aalert%281%29"));
+        assert_eq!(address_to_url("  "), None);
     }
 
     #[test]
