@@ -180,6 +180,9 @@ pub struct Session {
     /// The Home dashboard of every pad's tabs is showing instead of a page. Not saved.
     #[serde(skip)]
     pub home: bool,
+    /// With `home`: the Downloads page instead of the Home dashboard. Not saved.
+    #[serde(skip)]
+    pub home_downloads: bool,
     /// Recently closed tabs (pad, position, tab), newest last, for Ctrl+Z. Not saved.
     #[serde(skip)]
     pub closed: Vec<(PadId, usize, Tab)>,
@@ -187,7 +190,7 @@ pub struct Session {
 
 impl Default for Session {
     fn default() -> Self {
-        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), home: false, closed: Vec::new() }
+        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), home: false, home_downloads: false, closed: Vec::new() }
     }
 }
 

@@ -169,8 +169,15 @@
   .dl .bar i { display:block; height:100%; background:var(--acc); }
   .dl .info { color:var(--dim); font-size:11px; }
   .dl .acts { display:flex; gap:4px; margin-top:4px; }
-  .menu .dl .acts button { width:auto; padding:3px 8px; background:var(--surf); font-size:12px; }
-  #dl.on { color:var(--acc); }
+  .menu .dl .acts button, .hcard .dl .acts button { width:auto; padding:3px 8px; background:var(--surf); border-radius:5px; font-size:12px; }
+  .dlpage h2 { margin:0; font-size:20px; font-weight:600; }
+  .dladd { display:flex; gap:6px; } .dladd input { flex:1; min-width:0; background:var(--input); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; outline:none; }
+  .dladd input:focus { border-color:var(--acc); }
+  .btn { background:var(--surf); border-radius:8px; padding:7px 11px; white-space:nowrap; } .btn.pri { background:var(--acc); color:#fff; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; } .chips button { padding:4px 10px; border-radius:12px; background:var(--surf); font-size:12px; } .chips button.on { background:var(--acc); color:#fff; }
+  .hcard .dl { padding:8px 0; border-top:1px solid var(--line); border-radius:0; } .hcard .dl:first-of-type { border-top:0; }
+  .dlfolder { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
+  #dl.on { color:var(--acc); } #dl.sel { background:var(--surf); border-radius:8px; }
   .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
   #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
   .menu #spots button { text-align:center; padding:5px 0; background:var(--surf); }
@@ -589,7 +596,7 @@
   // notification not looked at yet. Titles come from pages: textContent only.
   // Home: what needs you (with the last notification), download speed, downloads, then every pad.
   const NOTES = {}, SPEEDS = [];
-  window.noteSeen = (tab, title, body) => { NOTES[tab] = { title, body }; if (S.home) renderHome(); };
+  window.noteSeen = (tab, title, body) => { NOTES[tab] = { title, body }; if (S.home && S.home_view !== "downloads") renderHome(); };
   function sparkline(vals) {
     const w = 400, h = 44, max = Math.max(1, ...vals);
     const pts = vals.map((v, i) => `${(i * w / Math.max(1, vals.length - 1)).toFixed(1)},${(h - 3 - v / max * (h - 6)).toFixed(1)}`).join(" ");
@@ -672,10 +679,13 @@
     DL = list;
     SPEEDS.push(list.filter(d => d.status === "running").reduce((n, d) => n + (d.speed || 0), 0));
     if (SPEEDS.length > 60) SPEEDS.shift();
-    if (S.home) renderHome();
+    if (S.home && S.home_view !== "downloads") renderHome();
     $("dl").classList.toggle("on", list.some(d => d.status === "running"));
     $("dlempty").style.display = list.length ? "none" : "block";
-    $("dllist").replaceChildren(...list.map(d => {
+    $("dllist").replaceChildren(...list.map(dlRow));
+    if (S.home && S.home_view === "downloads") renderDlPage();
+  };
+  function dlRow(d) {
       const row = document.createElement("div");
       row.className = "dl";
       const nm = document.createElement("div");
@@ -697,10 +707,49 @@
       act(d.status === "done" ? "Remove from list" : "Cancel", "download_remove");
       row.append(nm, bar, info, acts);
       return row;
-    }));
-  };
+  }
+  // Downloads page: add a link, magnet or .torrent file; the list with filters; the folder.
+  let dlFilter = "all";
+  function renderDlPage() {
+    const col = el("div", "hcol dlpage");
+    const keep = document.activeElement && document.activeElement.id === "dlurl" ? document.activeElement.value : "";
+    const top = el("div", "hsplit"); top.append(el("h2", "", "Downloads"));
+    const running = DL.filter(d => d.status === "running");
+    if (running.length) top.append(el("b", "hacc", size(running.reduce((n, d) => n + (d.speed || 0), 0)) + "/s"));
+    col.append(top);
+    const add = el("div", "hcard"); add.append(el("div", "lbl", "Add a download"));
+    const row = el("div", "dladd"), inp = el("input"); inp.id = "dlurl"; inp.placeholder = "Paste a link or magnet"; inp.spellcheck = false; inp.value = keep;
+    const go = el("button", "btn pri", "Download");
+    const submit = () => { const u = inp.value.trim(); if (u) { send({ cmd: "add_download", url: u }); inp.value = ""; } };
+    go.onclick = submit; inp.onkeydown = e => { if (e.key === "Enter") submit(); };
+    row.append(inp, go); add.append(row);
+    const tor = el("button", "btn", "Open .torrent file"); tor.style.marginTop = "8px"; tor.onclick = () => send({ cmd: "open_torrent_file" });
+    add.append(tor); col.append(add);
+    if (running.length) { const sp = el("div", "hcard"); sp.append(el("div", "lbl", "Speed"), sparkline(SPEEDS)); col.append(sp); }
+    const bar = el("div", "hsplit"), chips = el("div", "chips");
+    for (const [id, label] of [["all", "All"], ["active", "Active"], ["done", "Done"]]) {
+      const b = el("button", dlFilter === id ? "on" : "", label); b.onclick = () => { dlFilter = id; renderDlPage(); }; chips.append(b);
+    }
+    bar.append(chips);
+    const paused = DL.filter(d => d.status === "paused");
+    if (running.length || paused.length) {
+      const all = el("button", "btn", running.length ? "Pause all" : "Resume all");
+      all.onclick = () => (running.length ? running : paused).forEach(d => send({ cmd: running.length ? "download_pause" : "download_resume", id: d.id }));
+      bar.append(all);
+    }
+    col.append(bar);
+    const shown = DL.filter(d => dlFilter === "all" || (dlFilter === "done" ? d.status === "done" : d.status !== "done"));
+    const list = el("div", "hcard");
+    if (shown.length) list.append(...shown.map(dlRow)); else list.append(el("div", "dsub", dlFilter === "all" ? "No downloads yet." : "Nothing here."));
+    col.append(list);
+    const f = el("div", "hcard hsplit"), where = el("div", ""); where.append(el("div", "lbl", "Saving to"), el("div", "dlfolder", S.download_dir || "Downloads folder"));
+    const ch = el("button", "btn", "Change"); ch.onclick = () => send({ cmd: "choose_download_folder" });
+    f.append(where, ch); col.append(f);
+    $("empty").replaceChildren(col);
+    if (keep) { inp.focus(); inp.setSelectionRange(keep.length, keep.length); }
+  }
   window.showDownloads = () => { if (!$("dlmenu").classList.contains("open")) openMenu($("dlmenu"), $("dl")); };
-  $("dl").onclick = () => openMenu($("dlmenu"), $("dl"));
+  $("dl").onclick = () => send({ cmd: "show_downloads" });
   $("savepdf").onclick = () => send({ cmd: "save_pdf" });
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
@@ -776,12 +825,14 @@
     $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
     if (split) $("splitdir").firstChild.innerHTML = p.split_rows ? '<path d="M4 5h16v14H4zM4 12h16"/>' : '<path d="M4 5h16v14H4zM12 5v14"/>';
     $("savepdf").style.display = t && /\.pdf$/i.test(t.url.split(/[?#]/)[0]) ? "flex" : "none";
-    $("home").classList.toggle("sel", !!S.home);
+    $("home").classList.toggle("sel", !!S.home && S.home_view !== "downloads");
+    $("dl").classList.toggle("sel", !!S.home && S.home_view === "downloads");
     const dash = !S.home && !!(p && p.comms && !p.selected_tab);
     $("empty").classList.toggle("dash", dash || !!S.home);
     $("empty").style.display = dash || S.home ? "block" : p && p.tabs.length ? "none" : "flex";
     renderDividers(p && !S.home && p.panes.length > 1 ? p : null);
-    if (S.home) renderHome();
+    if (S.home && S.home_view === "downloads") renderDlPage();
+    else if (S.home) renderHome();
     else if (dash) renderDashboard(p);
     else $("empty").textContent = !S.pads.length ? "Press + to add a site." : p ? "No tabs open. Press + in the tab bar." : "Pick a pad.";
   };

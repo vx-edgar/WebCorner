@@ -55,13 +55,17 @@ impl Torrents {
         self.session.clone()
     }
 
-    /// Start a magnet link or a .torrent URL, saving into `folder`.
+    /// Start a magnet link, a .torrent URL or a .torrent file on disk, saving into `folder`.
     pub fn add(&mut self, url: &str, folder: &Path) {
         let Some(s) = self.session() else { return };
         let opts = AddTorrentOptions { output_folder: Some(folder.to_string_lossy().into_owned()), overwrite: true, ..Default::default() };
         let url = url.to_string();
         self.rt.spawn(async move {
-            if let Err(e) = s.add_torrent(AddTorrent::from_url(url), Some(opts)).await {
+            let add = match AddTorrent::from_cli_argument(&url) {
+                Ok(a) => a,
+                Err(e) => return eprintln!("webpad: not a torrent: {e:#}"),
+            };
+            if let Err(e) = s.add_torrent(add, Some(opts)).await {
                 eprintln!("webpad: could not add torrent: {e:#}");
             }
         });

@@ -235,7 +235,6 @@ impl App {
         self.session.settings.download_dir = Some(folder);
         self.mark_dirty();
         self.refresh_downloads();
-        let _ = self.chrome.evaluate_script("showDownloads()");
     }
 
     /// The bar's save button on a PDF tab: a copy of a cached PDF, or a fresh download of a web one.
@@ -450,7 +449,36 @@ impl App {
                 return;
             }
             Command::SelectPad { pad } => s.select_pad(pad),
-            Command::Home => s.home = true,
+            Command::Home => (s.home, s.home_downloads) = (true, false),
+            Command::ShowDownloads => (s.home, s.home_downloads) = (true, true),
+            Command::AddDownload { url } => {
+                let url = url.trim().to_string();
+                let name = url::Url::parse(&url).ok().and_then(|u| u.path_segments()?.next_back().filter(|n| !n.is_empty()).map(percent_decode)).unwrap_or_else(|| "download".into());
+                if torrents::is_torrent(&url, &name) {
+                    self.add_torrent(&url);
+                } else if url.starts_with("http://") || url.starts_with("https://") {
+                    if let Some(path) = self.ask_save_path(&name) {
+                        let tab = self.session.active_tab().map(|(_, t)| t).unwrap_or_default();
+                        self.downloads.start(&url, path, tab, false);
+                        self.refresh_downloads();
+                    }
+                }
+                return;
+            }
+            Command::OpenTorrentFile => {
+                if let Some(f) = rfd::FileDialog::new().set_title("Open torrent file").add_filter("Torrent", &["torrent"]).pick_file() {
+                    self.add_torrent(&f.to_string_lossy());
+                }
+                return;
+            }
+            Command::ChooseDownloadFolder => {
+                let mut dialog = rfd::FileDialog::new().set_title("Save downloads to");
+                if let Some(d) = s.settings.download_dir.clone().filter(|d| d.is_dir()) {
+                    dialog = dialog.set_directory(d);
+                }
+                let Some(dir) = dialog.pick_folder() else { return };
+                s.settings.download_dir = Some(dir);
+            }
             Command::NewTab { pad } => {
                 if let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| p.home_url.clone()) {
                     s.new_tab(pad, &home);
@@ -688,7 +716,10 @@ impl App {
                     let _ = v.load_url(&url);
                 }
             }
-            UserEvent::DownloadStart { url, name, .. } if torrents::is_torrent(&url, &name) => self.add_torrent(&url),
+            UserEvent::DownloadStart { url, name, .. } if torrents::is_torrent(&url, &name) => {
+                self.add_torrent(&url);
+                let _ = self.chrome.evaluate_script("showDownloads()");
+            }
             UserEvent::DownloadStart { tab, url, name } => {
                 if tabs::is_pdf(std::path::Path::new(&name)) {
                     // PDF links are for reading: fetch to a cache, open in a tab; the bar's save button keeps a copy.
