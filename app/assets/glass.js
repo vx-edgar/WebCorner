@@ -70,15 +70,37 @@
     const others = document.adoptedStyleSheets.filter(x => x !== fixed && x !== found);
     document.adoptedStyleSheets = [...others, fixed, found]; // last, so they win over the app's own sheets
   };
-  let seen = -1, tries = 0;
+  // Apps that paint their panels with hashed or literal colors (WhatsApp's newer UI) slip past the
+  // variable lists, so big solid areas found on screen are turned to glass too. Bubbles, menus and
+  // dialogs are small or marked, so they keep their colors.
+  const solid = c => { const m = c.match(/[\d.]+/g); return m && (m.length < 4 || +m[3] > 0.9); };
+  const paint = () => {
+    const W = innerWidth, H = innerHeight, done = new Set();
+    for (let x = 0.05; x < 1; x += 0.1) for (let y = 0.05; y < 1; y += 0.1) {
+      for (const e of document.elementsFromPoint(x * W, y * H)) {
+        if (done.has(e) || e === document.documentElement || e === document.body) continue;
+        done.add(e);
+        if (e.closest('[role="dialog"], [role="menu"], [role="application"] [role="listbox"], [data-animate-modal-popup], .message-in, .message-out, button, input, textarea')) continue;
+        const r = e.getBoundingClientRect();
+        if (r.width * r.height < W * H * 0.06) continue;
+        const cs = getComputedStyle(e);
+        if (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && solid(cs.backgroundColor) && !e.style.getPropertyValue("--wp-painted")) {
+          e.style.setProperty("background-color", glass, "important"); e.style.setProperty("--wp-painted", "1");
+        }
+        // Chat wallpaper doodles: a picture on a big area.
+        if (cs.backgroundImage.startsWith("url(")) e.style.setProperty("background-image", "none", "important");
+      }
+    }
+  };
+  let seen = -1;
   const refresh = () => {
+    paint();
     const g = guess();
     if (g.count !== seen) { seen = g.count; found.replaceSync(g.css); }
     put();
-    if (++tries === 6) window.ipc && window.ipc.postMessage(JSON.stringify({ skin_probe: [...new Set([document.documentElement, document.body].filter(Boolean).flatMap(el => { const cs = getComputedStyle(el); const o = []; for (let i = 0; i < cs.length; i++) if (cs[i].startsWith("--")) o.push(cs[i] + ": " + cs.getPropertyValue(cs[i]).trim()); return o; }))].join("\n") }));
   };
   if (document.documentElement) put();
   document.addEventListener("DOMContentLoaded", refresh);
   window.addEventListener("load", refresh);
-  setInterval(refresh, 5000);
+  setInterval(refresh, 2000);
 })();
