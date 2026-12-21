@@ -38,6 +38,8 @@ pub struct Reveal {
     /// Set by Tuck: no reveal until the pointer has been away from the edge once.
     tucked: bool,
     focus_pending: bool,
+    /// Shown, and the pointer has left the hot spot since: a fresh touch can toggle a pinned panel.
+    left_spot: bool,
 }
 
 impl Default for Reveal {
@@ -80,13 +82,14 @@ fn ease(t: f32) -> f32 {
 
 impl Reveal {
     pub fn new() -> Self {
-        Reveal { phase: Phase::Hidden, edge_since: None, away_since: None, tucked: false, focus_pending: false }
+        Reveal { phase: Phase::Hidden, edge_since: None, away_since: None, tucked: false, focus_pending: false, left_spot: false }
     }
 
     fn start_showing(&mut self, now: u64) {
         self.phase = Phase::Showing { since_ms: now };
         self.focus_pending = true;
         self.away_since = None;
+        self.left_spot = false;
     }
 
     pub fn tick(&mut self, edge: Edge, i: &Inputs) {
@@ -113,7 +116,11 @@ impl Reveal {
                 }
             }
             Phase::Shown => {
-                if i.pinned || i.popup_open {
+                self.left_spot |= !at_edge;
+                if i.pinned && self.left_spot && dwelled {
+                    // Pinned: the hot spot toggles it, so touching it again slides it away.
+                    self.tuck(now);
+                } else if i.pinned || i.popup_open {
                     self.away_since = None;
                 } else if !i.app_focused {
                     self.phase = Phase::Hiding { since_ms: now };
@@ -327,6 +334,24 @@ mod tests {
         // Pinned also survives clicking into another app.
         run(&mut r, Edge::Right, 6000, 7000, |t| Inputs { pinned: true, app_focused: false, ..inp(t, (100.0, 500.0)) });
         assert_eq!(r.phase, Phase::Shown);
+    }
+
+    #[test]
+    fn pinned_panel_tucks_on_fresh_hot_spot_touch() {
+        let mut r = shown(); // pointer still on the edge from opening it
+        run(&mut r, Edge::Right, 1000, 2000, |t| Inputs { pinned: true, ..inp(t, (1919.0, 500.0)) });
+        assert_eq!(r.phase, Phase::Shown, "the touch that opened it doesn't close it");
+        run(&mut r, Edge::Right, 2000, 3000, |t| Inputs { pinned: true, ..inp(t, (100.0, 500.0)) });
+        assert_eq!(r.phase, Phase::Shown, "pinned: leaving keeps it");
+        r.tick(Edge::Right, &Inputs { pinned: true, ..inp(3010, (1919.0, 500.0)) });
+        assert_eq!(r.phase, Phase::Shown, "a brush is not enough");
+        run(&mut r, Edge::Right, 3020, 3500, |t| Inputs { pinned: true, ..inp(t, (1919.0, 500.0)) });
+        assert_eq!(r.phase, Phase::Hidden, "touching the hot spot again tucks it");
+        run(&mut r, Edge::Right, 3500, 4500, |t| Inputs { pinned: true, ..inp(t, (1919.0, 500.0)) });
+        assert_eq!(r.phase, Phase::Hidden, "and it doesn't bounce back while the pointer stays");
+        r.tick(Edge::Right, &inp(4600, (100.0, 500.0)));
+        run(&mut r, Edge::Right, 4700, 4900, |t| Inputs { pinned: true, ..inp(t, (1919.0, 500.0)) });
+        assert!(matches!(r.phase, Phase::Showing { .. } | Phase::Shown), "next touch opens it again");
     }
 
     #[test]
