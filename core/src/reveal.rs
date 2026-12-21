@@ -121,7 +121,9 @@ impl Reveal {
                     let (l, t, r, b) = grown(i.panel, LEAVE_MARGIN_PX);
                     let (x, y) = i.pointer;
                     let inside = x >= l && x < r && y >= t && y < b;
-                    if inside || i.editing {
+                    // The hot spot can lie outside the panel now that it's smaller than the screen
+                    // (a corner over the taskbar, an edge above it); resting there must not hide it.
+                    if inside || at_edge || i.editing {
                         self.away_since = None;
                     } else {
                         let since = *self.away_since.get_or_insert(now);
@@ -288,6 +290,22 @@ mod tests {
     fn small_overshoot_within_margin_keeps_it() {
         let mut r = shown();
         run(&mut r, Edge::Right, 1000, 3000, |t| inp(t, (1435.0, 500.0)));
+        assert_eq!(r.phase, Phase::Shown);
+    }
+
+    #[test]
+    fn resting_on_hot_spot_outside_panel_keeps_it() {
+        // Panel 480x720 centred on the right edge; the pointer sits on the edge below it.
+        let p = Rect { x: 1440, y: 156, w: 480, h: 720 };
+        let mut r = Reveal::new();
+        run(&mut r, Edge::Right, 0, 400, |t| Inputs { panel: p, ..inp(t, (1919.0, 1000.0)) });
+        assert_eq!(r.phase, Phase::Shown);
+        run(&mut r, Edge::Right, 400, 3000, |t| Inputs { panel: p, ..inp(t, (1919.0, 1000.0)) });
+        assert_eq!(r.phase, Phase::Shown);
+        // Same for a corner hot spot over the taskbar.
+        let p = Rect { x: 1440, y: 312, w: 480, h: 720 };
+        let mut r = Reveal::new();
+        run(&mut r, Edge::BottomRight, 0, 3000, |t| Inputs { panel: p, ..inp(t, (1919.0, 1079.0)) });
         assert_eq!(r.phase, Phase::Shown);
     }
 
