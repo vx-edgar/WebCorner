@@ -1,0 +1,415 @@
+//! Session model: pads, tabs, settings, and their file on disk.
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub type PadId = uuid::Uuid;
+pub type TabId = uuid::Uuid;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    Left,
+    #[default]
+    Right,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub edge: Edge,
+    pub panel_width: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { edge: Edge::Right, panel_width: 480 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Tab {
+    pub id: TabId,
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Pad {
+    pub id: PadId,
+    pub home_url: String,
+    pub name: String,
+    pub shields: bool,
+    pub notifications: bool,
+    pub tabs: Vec<Tab>,
+    pub selected_tab: Option<TabId>,
+}
+
+impl Default for Pad {
+    fn default() -> Self {
+        Pad {
+            id: uuid::Uuid::nil(),
+            home_url: String::new(),
+            name: String::new(),
+            shields: true,
+            notifications: true,
+            tabs: Vec::new(),
+            selected_tab: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Session {
+    pub version: u32,
+    pub pads: Vec<Pad>,
+    pub selected_pad: Option<PadId>,
+    pub settings: Settings,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default() }
+    }
+}
+
+/// Trim, default to https, and accept only http(s) URLs with a host.
+pub fn normalize_url(input: &str) -> Option<String> {
+    let t = input.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
+    let u = url::Url::parse(&with_scheme).ok()?;
+    if !matches!(u.scheme(), "http" | "https") || u.host_str().map_or(true, str::is_empty) {
+        return None;
+    }
+    Some(u.to_string())
+}
+
+/// After removing index `i` from a list now of length `len`: right neighbour, else left, else none.
+fn neighbour(i: usize, len: usize) -> Option<usize> {
+    if len == 0 { None } else { Some(i.min(len - 1)) }
+}
+
+fn new_tab_at(url: String) -> Tab {
+    Tab { id: uuid::Uuid::new_v4(), url, title: String::new() }
+}
+
+impl Session {
+    fn pad_mut(&mut self, id: PadId) -> Option<&mut Pad> {
+        self.pads.iter_mut().find(|p| p.id == id)
+    }
+
+    fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.pads.iter_mut().flat_map(|p| p.tabs.iter_mut()).find(|t| t.id == id)
+    }
+
+    pub fn add_pad(&mut self, url: &str) -> Option<PadId> {
+        let url = normalize_url(url)?;
+        let host = url::Url::parse(&url).ok()?.host_str()?.to_string();
+        let name = host.strip_prefix("www.").unwrap_or(&host).to_string();
+        let tab = new_tab_at(url.clone());
+        let pad = Pad {
+            id: uuid::Uuid::new_v4(),
+            home_url: url,
+            name,
+            selected_tab: Some(tab.id),
+            tabs: vec![tab],
+            ..Pad::default()
+        };
+        let id = pad.id;
+        self.pads.push(pad);
+        self.selected_pad = Some(id);
+        Some(id)
+    }
+
+    pub fn remove_pad(&mut self, id: PadId) {
+        let Some(i) = self.pads.iter().position(|p| p.id == id) else { return };
+        self.pads.remove(i);
+        if self.selected_pad == Some(id) {
+            self.selected_pad = neighbour(i, self.pads.len()).map(|j| self.pads[j].id);
+        }
+    }
+
+    pub fn move_pad(&mut self, id: PadId, to_index: usize) {
+        let Some(i) = self.pads.iter().position(|p| p.id == id) else { return };
+        let pad = self.pads.remove(i);
+        let to = to_index.min(self.pads.len());
+        self.pads.insert(to, pad);
+    }
+
+    pub fn select_pad(&mut self, id: PadId) {
+        if self.pads.iter().any(|p| p.id == id) {
+            self.selected_pad = Some(id);
+        }
+    }
+
+    pub fn new_tab(&mut self, pad: PadId, url: &str) -> Option<TabId> {
+        let url = normalize_url(url)?;
+        let p = self.pad_mut(pad)?;
+        let tab = new_tab_at(url);
+        let id = tab.id;
+        p.tabs.push(tab);
+        p.selected_tab = Some(id);
+        Some(id)
+    }
+
+    pub fn close_tab(&mut self, pad: PadId, tab: TabId) {
+        let Some(p) = self.pad_mut(pad) else { return };
+        let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
+        p.tabs.remove(i);
+        if p.selected_tab == Some(tab) {
+            p.selected_tab = neighbour(i, p.tabs.len()).map(|j| p.tabs[j].id);
+        }
+    }
+
+    pub fn select_tab(&mut self, pad: PadId, tab: TabId) {
+        if let Some(p) = self.pad_mut(pad) {
+            if p.tabs.iter().any(|t| t.id == tab) {
+                p.selected_tab = Some(tab);
+            }
+        }
+    }
+
+    pub fn set_tab_url(&mut self, tab: TabId, url: &str) {
+        if let Some(t) = self.tab_mut(tab) {
+            t.url = url.to_string();
+        }
+    }
+
+    pub fn set_tab_title(&mut self, tab: TabId, title: &str) {
+        if let Some(t) = self.tab_mut(tab) {
+            t.title = title.to_string();
+        }
+    }
+
+    pub fn set_shields(&mut self, pad: PadId, on: bool) {
+        if let Some(p) = self.pad_mut(pad) {
+            p.shields = on;
+        }
+    }
+
+    pub fn set_notifications(&mut self, pad: PadId, on: bool) {
+        if let Some(p) = self.pad_mut(pad) {
+            p.notifications = on;
+        }
+    }
+
+    pub fn pad_of_tab(&self, tab: TabId) -> Option<PadId> {
+        self.pads.iter().find(|p| p.tabs.iter().any(|t| t.id == tab)).map(|p| p.id)
+    }
+
+    pub fn active_tab(&self) -> Option<(PadId, TabId)> {
+        let pad = self.pads.iter().find(|p| Some(p.id) == self.selected_pad)?;
+        Some((pad.id, pad.selected_tab?))
+    }
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(suffix);
+    s.into()
+}
+
+/// Missing file → empty session. Unreadable/corrupt file → moved to `<path>.bad`, empty session.
+pub fn load(path: &Path) -> Session {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Session::default(),
+        Err(_) => {
+            let _ = std::fs::rename(path, with_suffix(path, ".bad"));
+            return Session::default();
+        }
+    };
+    match serde_json::from_str(&text) {
+        Ok(s) => s,
+        Err(_) => {
+            let _ = std::fs::rename(path, with_suffix(path, ".bad"));
+            Session::default()
+        }
+    }
+}
+
+/// Atomic: write `<path>.tmp`, fsync, rename over `path`.
+pub fn save(path: &Path, s: &Session) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = with_suffix(path, ".tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(serde_json::to_string_pretty(s)?.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn three_tabs() -> (Session, PadId, Vec<TabId>) {
+        let mut s = Session::default();
+        let p = s.add_pad("a.com").unwrap();
+        let t0 = s.pads[0].tabs[0].id;
+        let t1 = s.new_tab(p, "b.com").unwrap();
+        let t2 = s.new_tab(p, "c.com").unwrap();
+        (s, p, vec![t0, t1, t2])
+    }
+
+    #[test]
+    fn normalize_url_cases() {
+        assert_eq!(normalize_url("gmail.com").as_deref(), Some("https://gmail.com/"));
+        assert_eq!(normalize_url("  https://x.com ").as_deref(), Some("https://x.com/"));
+        assert_eq!(normalize_url("http://example.org/a").as_deref(), Some("http://example.org/a"));
+        assert_eq!(normalize_url("javascript:alert(1)"), None);
+        assert_eq!(normalize_url("file:///etc/passwd"), None);
+        assert_eq!(normalize_url(""), None);
+    }
+
+    #[test]
+    fn add_pad_selects_it_with_one_tab() {
+        let mut s = Session::default();
+        let p = s.add_pad("www.notion.so").unwrap();
+        assert_eq!(s.selected_pad, Some(p));
+        let pad = &s.pads[0];
+        assert_eq!(pad.name, "notion.so");
+        assert!(pad.shields);
+        assert!(pad.notifications);
+        assert_eq!(pad.tabs.len(), 1);
+        assert_eq!(pad.selected_tab, Some(pad.tabs[0].id));
+    }
+
+    #[test]
+    fn close_last_tab_selects_none() {
+        let mut s = Session::default();
+        let p = s.add_pad("x.com").unwrap();
+        let t = s.pads[0].tabs[0].id;
+        s.close_tab(p, t);
+        assert!(s.pads[0].tabs.is_empty());
+        assert_eq!(s.pads[0].selected_tab, None);
+    }
+
+    #[test]
+    fn close_selected_tab_selects_right_then_left_neighbour() {
+        let (mut s, p, t) = three_tabs();
+        s.select_tab(p, t[1]);
+        s.close_tab(p, t[1]);
+        assert_eq!(s.pads[0].selected_tab, Some(t[2]));
+        s.close_tab(p, t[2]);
+        assert_eq!(s.pads[0].selected_tab, Some(t[0]));
+    }
+
+    #[test]
+    fn closing_unselected_tab_keeps_selection() {
+        let (mut s, p, t) = three_tabs();
+        s.select_tab(p, t[0]);
+        s.close_tab(p, t[2]);
+        assert_eq!(s.pads[0].selected_tab, Some(t[0]));
+    }
+
+    #[test]
+    fn remove_selected_pad_selects_neighbour() {
+        let mut s = Session::default();
+        let a = s.add_pad("a.com").unwrap();
+        let b = s.add_pad("b.com").unwrap();
+        let c = s.add_pad("c.com").unwrap();
+        s.select_pad(b);
+        s.remove_pad(b);
+        assert_eq!(s.selected_pad, Some(c));
+        s.remove_pad(c);
+        assert_eq!(s.selected_pad, Some(a));
+        s.remove_pad(a);
+        assert_eq!(s.selected_pad, None);
+        assert!(s.pads.is_empty());
+    }
+
+    #[test]
+    fn move_pad_clamps_index() {
+        let mut s = Session::default();
+        let a = s.add_pad("a.com").unwrap();
+        s.add_pad("b.com");
+        s.add_pad("c.com");
+        s.move_pad(a, 99);
+        assert_eq!(s.pads[2].id, a);
+        s.move_pad(a, 0);
+        assert_eq!(s.pads[0].id, a);
+    }
+
+    #[test]
+    fn tab_helpers() {
+        let (mut s, p, t) = three_tabs();
+        s.set_tab_url(t[0], "https://z.com/");
+        s.set_tab_title(t[0], "Z");
+        assert_eq!(s.pads[0].tabs[0].url, "https://z.com/");
+        assert_eq!(s.pads[0].tabs[0].title, "Z");
+        assert_eq!(s.pad_of_tab(t[1]), Some(p));
+        assert_eq!(s.active_tab(), Some((p, t[2])));
+        s.set_shields(p, false);
+        s.set_notifications(p, false);
+        assert!(!s.pads[0].shields && !s.pads[0].notifications);
+    }
+
+    #[test]
+    fn unknown_ids_are_ignored() {
+        let (mut s, p, _) = three_tabs();
+        let before = s.clone();
+        let ghost = uuid::Uuid::new_v4();
+        s.remove_pad(ghost);
+        s.select_pad(ghost);
+        s.close_tab(p, ghost);
+        s.select_tab(p, ghost);
+        assert_eq!(s.new_tab(ghost, "x.com"), None);
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let (mut s, _, _) = three_tabs();
+        s.settings.edge = Edge::Left;
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), s);
+    }
+
+    #[test]
+    fn load_missing_file_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(&dir.path().join("nope.json")), Session::default());
+    }
+
+    #[test]
+    fn load_fills_missing_fields_and_ignores_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(&path, r#"{"future":1,"pads":[{"id":"6f3c1d2e-0000-4000-8000-000000000000","home_url":"https://x.com/"}]}"#).unwrap();
+        let s = load(&path);
+        assert_eq!(s.version, 1);
+        assert_eq!(s.settings.panel_width, 480);
+        assert_eq!(s.settings.edge, Edge::Right);
+        assert!(s.pads[0].shields && s.pads[0].notifications);
+    }
+
+    #[test]
+    fn load_corrupt_file_keeps_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(&path, "{not json").unwrap();
+        assert_eq!(load(&path), Session::default());
+        let bad = dir.path().join("session.json.bad");
+        assert_eq!(std::fs::read_to_string(bad).unwrap(), "{not json");
+    }
+
+    #[test]
+    fn save_is_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        save(&path, &Session::default()).unwrap();
+        assert!(!dir.path().join("session.json.tmp").exists());
+        let _: Session = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    }
+}
