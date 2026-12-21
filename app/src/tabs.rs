@@ -1,7 +1,7 @@
 //! Content web views: one per open tab, each pad with its own cookie/storage store.
 use crate::UserEvent;
 use drift_core::layout::Rect;
-use drift_core::session::{PadId, Session, TabId};
+use drift_core::session::{Pad, PadId, Session, TabId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tao::dpi::{PhysicalPosition, PhysicalSize};
@@ -94,6 +94,15 @@ impl Tabs {
         s.active_tab().and_then(|(_, t)| self.views.get(&t))
     }
 
+    /// Drop one pad's views so the next sync rebuilds them with its current settings.
+    pub fn drop_pad(&mut self, s: &Session, pad: PadId) {
+        if let Some(p) = s.pads.iter().find(|p| p.id == pad) {
+            for t in &p.tabs {
+                self.views.remove(&t.id);
+            }
+        }
+    }
+
     /// Every pad's selected tab gets a live view (so pads keep running in the background);
     /// only the active one is visible; views of closed tabs are dropped.
     pub fn sync(&mut self, window: &Window, s: &Session, content: Rect, ctx: &mut PadContexts, proxy: &EventLoopProxy<UserEvent>) {
@@ -107,7 +116,7 @@ impl Tabs {
                 continue;
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
-            match build_view(window, ctx.builder(pad.id), pad.id, tab.id, &tab.url, content, Some(sel) == active, proxy) {
+            match build_view(window, ctx.builder(pad.id), pad, tab.id, &tab.url, content, Some(sel) == active, proxy) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }
@@ -124,11 +133,19 @@ impl Tabs {
     }
 }
 
+/// `{"notify":{"title":..,"body":..}}` from notify.js.
+fn notify_message(body: &str) -> Option<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let n = v.get("notify")?;
+    let s = |k| n.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    Some((s("title"), s("body")))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_view(
     window: &Window,
     builder: WebViewBuilder<'_>,
-    pad: PadId,
+    pad: &Pad,
     tab: TabId,
     url: &str,
     content: Rect,
@@ -136,15 +153,20 @@ fn build_view(
     proxy: &EventLoopProxy<UserEvent>,
 ) -> wry::Result<WebView> {
     let (p_ipc, p_load, p_title, p_new) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
+    let notify_js = include_str!("../assets/notify.js").replace("__driftNotify__", if pad.notifications { "true" } else { "false" });
+    let pad = pad.id;
     builder
         .with_url(url)
         .with_bounds(bounds(content))
         .with_visible(visible)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_initialization_script(include_str!("../assets/editing.js"))
+        .with_initialization_script(notify_js)
         .with_ipc_handler(move |req| {
             if let Some(b) = crate::editing_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::PageEditing(b));
+            } else if let Some((title, body)) = notify_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::Notify { tab, title, body });
             }
         })
         .with_on_page_load_handler(move |ev, url| {

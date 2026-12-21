@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod material;
+mod notify;
 mod platform;
 mod tabs;
 
@@ -24,6 +25,8 @@ pub enum UserEvent {
     TabUrl(TabId, String),
     TabTitle(TabId, String),
     NewTab(PadId, String),
+    Notify { tab: TabId, title: String, body: String },
+    NotificationClicked(TabId),
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -149,7 +152,10 @@ impl App {
             Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
             Command::SetShields { pad, on } => s.set_shields(pad, on),
-            Command::SetNotifications { pad, on } => s.set_notifications(pad, on),
+            Command::SetNotifications { pad, on } => {
+                s.set_notifications(pad, on);
+                self.tabs.drop_pad(&self.session, pad); // rebuilt with the new notify script
+            }
             Command::SetEdge { edge } => {
                 s.settings.edge = edge;
                 self.relayout();
@@ -195,6 +201,24 @@ impl App {
                 }
             }
             UserEvent::PageEditing(b) => self.editing = b,
+            UserEvent::Notify { tab, title, body } => {
+                let Some(pad) = self.session.pad_of_tab(tab).and_then(|p| self.session.pads.iter().find(|x| x.id == p)) else { return };
+                let in_view = self.session.active_tab().map(|(_, t)| t) == Some(tab) && matches!(self.reveal.phase, Phase::Shown);
+                if pad.notifications && !in_view {
+                    notify::show(tab, &pad.name, &title, &body, self.proxy.clone());
+                }
+            }
+            UserEvent::NotificationClicked(tab) => {
+                if let Some(pad) = self.session.pad_of_tab(tab) {
+                    self.session.select_pad(pad);
+                    self.session.select_tab(pad, tab);
+                    let now = self.now_ms();
+                    self.reveal.show_now(now);
+                    self.sync_tabs();
+                    self.refresh_ui();
+                    self.mark_dirty();
+                }
+            }
             UserEvent::TabUrl(tab, url) => {
                 self.session.set_tab_url(tab, &url);
                 self.refresh_ui();
@@ -315,6 +339,7 @@ fn main() -> wry::Result<()> {
         })
         .build_as_child(&window)?;
 
+    notify::init();
     if std::env::args().any(|a| a == "--test-notify") {
         let r = notify_rust::Notification::new()
             .appname("Drift")
