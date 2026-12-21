@@ -1,4 +1,4 @@
-// macOS: Drift's shortcuts from inside a page (Windows catches them in WebView2 itself).
+// macOS: WebPad's shortcuts from inside a page (Windows catches them in WebView2 itself).
 // Cmd or Ctrl +1..9 tab, Option+1..9 pad, Cmd/Ctrl+T new tab, Cmd/Ctrl+W close tab.
 (() => {
   if (!window.ipc || window.top !== window) return;

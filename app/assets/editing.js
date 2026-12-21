@@ -1,4 +1,4 @@
-// Tells Drift when a text field has focus, so the panel doesn't slide away mid-typing.
+// Tells WebPad when a text field has focus, so the panel doesn't slide away mid-typing.
 (() => {
   if (!window.ipc) return;
   const TEXT = /^(text|search|email|url|tel|password|number|date|datetime-local|month|week|time)$/;

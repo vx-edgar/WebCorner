@@ -1,4 +1,4 @@
-// Web notifications for pads. Drift replaces the __driftNotify placeholder with true or false.
+// Web notifications for pads. WebPad replaces the __driftNotify placeholder with true or false.
 // shortcut: no push while the app is closed; pages must be running.
 (() => {
   if (window.top !== window) return;
@@ -7,7 +7,7 @@
     if (!allowed) return;
     window.ipc.postMessage(JSON.stringify({ notify: { title: String(title || ""), body: String((opts && opts.body) || "") } }));
   };
-  class DriftNotification extends EventTarget {
+  class WebPadNotification extends EventTarget {
     constructor(title, opts) {
       super();
       this.title = title; this.body = (opts && opts.body) || ""; this.onshow = null; this.onclick = null; this.onclose = null; this.onerror = null;
@@ -18,7 +18,7 @@
     static get permission() { return allowed ? "granted" : "denied"; }
     static requestPermission(cb) { const p = allowed ? "granted" : "denied"; if (cb) cb(p); return Promise.resolve(p); }
   }
-  Object.defineProperty(window, "Notification", { value: DriftNotification, configurable: true, writable: true });
+  Object.defineProperty(window, "Notification", { value: WebPadNotification, configurable: true, writable: true });
   if (window.ServiceWorkerRegistration) {
     ServiceWorkerRegistration.prototype.showNotification = function (title, opts) { post(title, opts); return Promise.resolve(); };
   }

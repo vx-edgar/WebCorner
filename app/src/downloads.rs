@@ -1,4 +1,4 @@
-//! Drift's own downloader: each file in up to 16 byte ranges fetched at once, pause and resume,
+//! WebPad's own downloader: each file in up to 16 byte ranges fetched at once, pause and resume,
 //! progress saved across restarts. Files the engine can't fetch go back to the web view.
 use crate::UserEvent;
 use drift_core::download::{restore, Download, DownloadId, Part, Status};
@@ -190,6 +190,6 @@ pub fn open(path: &Path, reveal: bool) {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let r = std::process::Command::new("xdg-open").arg(if reveal { path.parent().unwrap_or(path) } else { path }).spawn();
     if let Err(e) = r {
-        eprintln!("drift: could not open {}: {e}", path.display());
+        eprintln!("webpad: could not open {}: {e}", path.display());
     }
 }

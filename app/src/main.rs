@@ -1,4 +1,4 @@
-//! Drift: a browser panel that hides off a screen edge and slides in when the pointer touches it.
+//! WebPad: a browser panel that hides off a screen edge and slides in when the pointer touches it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod downloads;
@@ -30,7 +30,7 @@ pub enum UserEvent {
     Notify { tab: TabId, title: String, body: String },
     NotificationClicked(TabId),
     LoadUrl(TabId, String),
-    /// A page started a download; Drift's own downloader takes it. `name` is the file name to suggest.
+    /// A page started a download; WebPad's own downloader takes it. `name` is the file name to suggest.
     DownloadStart { tab: TabId, url: String, name: String },
     /// A download stopped (done, paused or failed); `true` = give it back to the web view.
     DownloadEnded(drift_core::download::DownloadId, bool),
@@ -89,9 +89,18 @@ pub struct App {
 }
 
 fn data_dir() -> PathBuf {
-    directories::ProjectDirs::from("app", "drift", "Drift")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
+    let dir = |q: &str, n: &str| directories::ProjectDirs::from("app", q, n).map(|d| d.data_dir().to_path_buf());
+    let Some(new) = dir("webpad", "WebPad") else { return PathBuf::from(".") };
+    // The app was called Drift: keep its pads, tabs and (on Windows) sign-ins.
+    if let Some(old) = dir("drift", "Drift").filter(|o| o.is_dir() && !new.exists()) {
+        if let Some(parent) = new.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::rename(&old, &new) {
+            eprintln!("webpad: could not move old data from {}: {e}", old.display());
+        }
+    }
+    new
 }
 
 /// The monitor under the pointer, else the primary one.
@@ -167,7 +176,7 @@ impl App {
                 let _ = v.focus();
                 self.addr_view = Some(v);
             }
-            Err(e) => eprintln!("drift: address bar: {e}"),
+            Err(e) => eprintln!("webpad: address bar: {e}"),
         }
     }
 
@@ -204,7 +213,7 @@ impl App {
         if u.scheme() == "file" {
             if let Ok(src) = u.to_file_path() {
                 if let Err(e) = std::fs::copy(&src, &dest) {
-                    eprintln!("drift: could not save {}: {e}", dest.display());
+                    eprintln!("webpad: could not save {}: {e}", dest.display());
                 }
             }
         } else {
@@ -225,7 +234,7 @@ impl App {
 
     fn save_now(&mut self) {
         if let Err(e) = session::save(&self.session_path, &self.session) {
-            eprintln!("drift: could not save session: {e}");
+            eprintln!("webpad: could not save session: {e}");
         }
         self.dirty_since = None;
     }
@@ -680,7 +689,7 @@ fn main() -> wry::Result<()> {
         Ok(s) => s,
         Err(e) => {
             // Locked or unreadable (antivirus, sync tools): never save over it; this run keeps its own file.
-            eprintln!("drift: could not read {}: {e}", session_path.display());
+            eprintln!("webpad: could not read {}: {e}", session_path.display());
             session_path = data.join("session-unreadable-run.json");
             Session::default()
         }
@@ -698,7 +707,7 @@ fn main() -> wry::Result<()> {
     let shown = shown_rect(st.edge, area, px(st.panel_width as f64), px(st.panel_height as f64));
     let (x, y) = panel_pos(st.edge, monitor, shown, 0.0);
     let builder = WindowBuilder::new()
-        .with_title("Drift")
+        .with_title("WebPad")
         .with_decorations(false)
         .with_always_on_top(true)
         .with_resizable(true)
@@ -733,7 +742,7 @@ fn main() -> wry::Result<()> {
     }
     platform::start_shields(&proxy);
     if std::env::args().any(|a| a == "--test-notify") {
-        notify::show(uuid::Uuid::nil(), "Drift", "Drift", "Notifications work.", proxy.clone());
+        notify::show(uuid::Uuid::nil(), "WebPad", "WebPad", "Notifications work.", proxy.clone());
     }
 
     let proxy_dl = proxy.clone();

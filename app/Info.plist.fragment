@@ -7,8 +7,8 @@
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSCameraUsageDescription</key>
-  <string>A site in Drift wants to use your camera.</string>
+  <string>A site in WebPad wants to use your camera.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>A site in Drift wants to use your microphone.</string>
+  <string>A site in WebPad wants to use your microphone.</string>
 </dict>
 </plist>

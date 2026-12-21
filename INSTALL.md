@@ -1,30 +1,30 @@
-# Installing Drift
+# Installing WebPad
 
-Drift is a browser that hides off the edge of your screen. Push your mouse against the right edge and it slides in; move away and it slides back.
+WebPad is a browser that hides off the edge of your screen. Push your mouse against the right edge and it slides in; move away and it slides back.
 
 It isn't signed with a paid Apple or Microsoft certificate, so your computer will warn you the first time. That's expected; the steps below get past it once.
 
 ## Which file?
 
-- **Mac with Apple Silicon (M1, M2, M3, M4…)**: `Drift_<version>_aarch64.dmg`
-- **Mac with Intel**: `Drift_<version>_x64.dmg`
+- **Mac with Apple Silicon (M1, M2, M3, M4…)**: `WebPad_<version>_aarch64.dmg`
+- **Mac with Intel**: `WebPad_<version>_x64.dmg`
   - Not sure? Apple menu > About This Mac. "Chip: Apple M…" means Apple Silicon; "Processor: Intel" means Intel.
-- **Windows 10 or 11**: `Drift_<version>_x64-setup.exe`
+- **Windows 10 or 11**: `WebPad_<version>_x64-setup.exe`
 
-Drift needs macOS 14 (Sonoma) or newer.
+WebPad needs macOS 14 (Sonoma) or newer.
 
 ## Mac
 
-1. Open the `.dmg` and drag **Drift** onto **Applications**.
-2. Open Drift from Applications. macOS says it can't be opened. Click **Done** (not Move to Trash).
-3. Open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to the Drift message. Confirm with your password.
-4. Drift now runs. It has no Dock icon: push the mouse to the right edge of the screen.
+1. Open the `.dmg` and drag **WebPad** onto **Applications**.
+2. Open WebPad from Applications. macOS says it can't be opened. Click **Done** (not Move to Trash).
+3. Open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to the WebPad message. Confirm with your password.
+4. WebPad now runs. It has no Dock icon: push the mouse to the right edge of the screen.
 
 ## Windows
 
-1. Run `Drift_<version>_x64-setup.exe`.
+1. Run `WebPad_<version>_x64-setup.exe`.
 2. If "Windows protected your PC" appears, click **More info**, then **Run anyway**.
-3. Finish the installer and start Drift from the Start menu. It has no taskbar button: push the mouse to the right edge of the screen.
+3. Finish the installer and start WebPad from the Start menu. It has no taskbar button: push the mouse to the right edge of the screen.
 
 ## Using it
 
@@ -36,13 +36,13 @@ Drift needs macOS 14 (Sonoma) or newer.
 - **Bell** icon: desktop notifications from this pad.
 - **Gear**: dock on the left edge instead, choose the glass look (Mica or Acrylic on Windows, Liquid Glass or Frosted on Mac), or quit.
 
-Everything (pads, tabs, sign-ins) comes back when you reopen Drift.
+Everything (pads, tabs, sign-ins) comes back when you reopen WebPad.
 
 ## Where your data lives, and how to reset
 
 All data stays on your computer:
 
-- Mac: `~/Library/Application Support/app.drift.Drift/`
-- Windows: `%APPDATA%\drift\Drift\data\`
+- Mac: `~/Library/Application Support/app.webpad.WebPad/`
+- Windows: `%APPDATA%\webpad\WebPad\data\`
 
-Quit Drift and delete that folder to start fresh.
+Quit WebPad and delete that folder to start fresh.

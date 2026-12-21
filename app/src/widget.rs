@@ -18,7 +18,7 @@ pub struct Widget {
 impl Widget {
     pub fn open(target: &EventLoopWindowTarget<UserEvent>, proxy: &EventLoopProxy<UserEvent>) -> Option<Widget> {
         let builder = WindowBuilder::new()
-            .with_title("Drift downloads")
+            .with_title("WebPad downloads")
             .with_decorations(false)
             .with_always_on_top(true)
             .with_resizable(false)

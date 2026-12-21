@@ -57,7 +57,7 @@ impl PadContexts {
             use wry::WebViewExtDarwin;
             WebView::remove_data_store(pad.as_bytes(), |r| {
                 if let Err(e) = r {
-                    eprintln!("drift: could not remove pad data: {e}");
+                    eprintln!("webpad: could not remove pad data: {e}");
                 }
             });
         }
@@ -88,11 +88,11 @@ pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDr
 }
 
 thread_local! {
-    /// Downloads Drift's engine gave back, by URL, and where the web view should save them.
+    /// Downloads WebPad's engine gave back, by URL, and where the web view should save them.
     static VIEW_DOWNLOADS: std::cell::RefCell<HashMap<String, PathBuf>> = Default::default();
 }
 
-/// The next web-view download of `url` goes ahead, to `path`, instead of to Drift's engine.
+/// The next web-view download of `url` goes ahead, to `path`, instead of to WebPad's engine.
 pub fn let_view_download(url: &str, path: PathBuf) {
     VIEW_DOWNLOADS.with(|m| m.borrow_mut().insert(url.to_string(), path));
 }
@@ -155,7 +155,7 @@ impl Tabs {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }
-                Err(e) => eprintln!("drift: could not open tab: {e}"),
+                Err(e) => eprintln!("webpad: could not open tab: {e}"),
             }
         }
         for (id, v) in &self.views {
@@ -279,7 +279,7 @@ fn build_view(
             let p = proxy.clone();
             move |url, path| {
                 if let Some(to) = VIEW_DOWNLOADS.with(|m| m.borrow_mut().remove(&url)) {
-                    *path = to; // handed back by Drift's downloader
+                    *path = to; // handed back by WebPad's downloader
                     return true;
                 }
                 if url.starts_with("http://") || url.starts_with("https://") {

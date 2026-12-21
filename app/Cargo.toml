@@ -5,7 +5,7 @@ edition = "2021"
 description = "An edge-reveal browser"
 
 [[bin]]
-name = "drift"
+name = "webpad"
 path = "src/main.rs"
 
 [dependencies]
@@ -32,11 +32,11 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-web-kit = { version = "0.3", features = ["WKContentRuleList", "WKContentRuleListStore", "WKUserContentController", "block2"] }
 
 [package.metadata.packager]
-productName = "Drift"
-identifier = "app.drift.browser"
-publisher = "Drift"
+productName = "WebPad"
+identifier = "app.webpad.browser"
+publisher = "WebPad"
 outDir = "../target/packages"
-binaries = [{ path = "drift", main = true }]
+binaries = [{ path = "webpad", main = true }]
 icons = ["icons/icon.icns", "icons/icon.ico", "icons/icon.png"]
 
 

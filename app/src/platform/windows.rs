@@ -79,7 +79,7 @@ pub fn attach_shields(view: &wry::WebView, on: bool) {
             Err(_) => wv.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
         };
         if let Err(e) = filtered {
-            eprintln!("drift: request filter failed: {e}");
+            eprintln!("webpad: request filter failed: {e}");
             return;
         }
         let shields = SHIELDS.with(Rc::clone);
@@ -105,7 +105,7 @@ pub fn attach_shields(view: &wry::WebView, on: bool) {
         }));
         let mut token = 0i64;
         if let Err(e) = wv.add_WebResourceRequested(&handler, &mut token) {
-            eprintln!("drift: request blocking failed: {e}");
+            eprintln!("webpad: request blocking failed: {e}");
         }
     }
 }
@@ -126,7 +126,7 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     drift_core::layout::Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
 }
 
-/// Start Drift when the user signs in: a value under HKCU\...\Run pointing at this exe.
+/// Start WebPad when the user signs in: a value under HKCU\...\Run pointing at this exe.
 pub fn set_open_at_login(on: bool) {
     use windows::Win32::System::Registry::*;
     let mut key = HKEY::default();
@@ -135,14 +135,15 @@ pub fn set_open_at_login(on: bool) {
         if RegOpenKeyExW(HKEY_CURRENT_USER, run, None, KEY_SET_VALUE, &mut key).is_err() {
             return;
         }
+        let _ = RegDeleteValueW(key, w!("Drift")); // the app's old name
         if on {
             if let Ok(exe) = std::env::current_exe() {
                 let cmd: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
                 let bytes = std::slice::from_raw_parts(cmd.as_ptr().cast::<u8>(), cmd.len() * 2);
-                let _ = RegSetValueExW(key, w!("Drift"), None, REG_SZ, Some(bytes));
+                let _ = RegSetValueExW(key, w!("WebPad"), None, REG_SZ, Some(bytes));
             }
         } else {
-            let _ = RegDeleteValueW(key, w!("Drift"));
+            let _ = RegDeleteValueW(key, w!("WebPad"));
         }
         let _ = RegCloseKey(key);
     }
@@ -166,7 +167,7 @@ pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
     }
 }
 
-/// Drift's shortcuts (Ctrl/Alt+1..9, Ctrl+T, Ctrl+W), caught by WebView2 before the page sees them: works
+/// WebPad's shortcuts (Ctrl/Alt+1..9, Ctrl+T, Ctrl+W), caught by WebView2 before the page sees them: works
 /// while a page is loading, in the PDF viewer and on pages that swallow keys.
 pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
     use webview2_com::AcceleratorKeyPressedEventHandler;
@@ -193,7 +194,7 @@ pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
     }));
     let mut token = 0i64;
     if let Err(e) = unsafe { view.controller().add_AcceleratorKeyPressed(&handler, &mut token) } {
-        eprintln!("drift: shortcut keys unavailable: {e}");
+        eprintln!("webpad: shortcut keys unavailable: {e}");
     }
 }
 
