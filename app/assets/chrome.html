@@ -146,6 +146,16 @@
   body.vtabs.tcol .tab .fav { margin:0; }
   body.vtabs.tcol .tab.nofav span { display:block; flex:none; text-align:center; }
   body.vtabs.tcol .grp { width:30px; height:6px; padding:0; font-size:0; align-self:center; border-radius:3px; }
+  #gearmenu { width:min(380px, calc(100vw - var(--strip) - 24px)); max-height:calc(100vh - 16px); overflow-y:auto; border-radius:16px; padding:8px 12px 12px; }
+  .shead { display:flex; align-items:center; justify-content:space-between; padding:6px 4px 10px; font-size:16px; }
+  .menu .shead button { width:auto; padding:4px 8px; }
+  #spreview { --pv-accent:var(--acc); border-radius:12px; overflow:hidden; background:var(--bg); border:1px solid var(--line); margin:0 2px 10px; }
+  .pvbar { display:flex; align-items:center; gap:4px; padding:6px; background:var(--bg2); position:relative; }
+  .pvtab { font-size:11px; padding:3px 8px; border-radius:6px; color:var(--dim); } .pvtab.sel { background:var(--surf); color:var(--fg); box-shadow:inset 0 -2px 0 var(--pv-accent); }
+  .pvbadge { font-style:normal; font-size:9px; font-weight:700; background:#e5484d; color:#fff; border-radius:7px; padding:0 5px; margin-left:auto; }
+  .pvchat { display:flex; flex-direction:column; gap:6px; padding:10px; font-size:12px; }
+  .pvin, .pvout { max-width:70%; padding:6px 10px; border-radius:10px; }
+  .pvin { background:var(--pv-theirs); color:var(--fg); align-self:flex-start; } .pvout { background:var(--pv-mine); color:var(--fg); align-self:flex-end; }
   .crow { display:flex; align-items:center; justify-content:space-between; padding:4px 10px; }
   .menu .crow input { width:34px; height:22px; padding:0; border:1px solid var(--line); border-radius:5px; background:none; cursor:pointer; }
   .menu input[type=range] { background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
@@ -192,6 +202,11 @@
 
 <div class="menu" id="addmenu"><input id="url" placeholder="Site address, e.g. gmail.com" spellcheck="false"></div>
 <div class="menu" id="gearmenu">
+  <div class="shead"><b>Settings</b><button id="sclose" title="Close">✕</button></div>
+  <div id="spreview" title="Preview of your look">
+    <div class="pvbar"><span class="pvtab sel">Inbox</span><span class="pvtab">Docs</span><span class="pvtab">News</span><i class="pvbadge">3</i></div>
+    <div class="pvchat"><div class="pvin">Are we still on for 7?</div><div class="pvout">Yes! See you there.</div></div>
+  </div>
   <div class="lbl">Hot spot: where the pointer opens WebPad</div>
   <div id="spots">
     <button data-edge="top_left" title="Top-left corner">◤</button><button data-edge="top" title="Top edge">▲</button><button data-edge="top_right" title="Top-right corner">◥</button>
@@ -276,7 +291,15 @@
   $("url").onkeydown = e => {
     if (e.key === "Enter" && $("url").value.trim()) { send({ cmd: "add_pad", url: $("url").value }); closeMenus(); $("url").blur(); }
   };
-  $("gear").onclick = () => openMenu($("gearmenu"), $("gear"));
+  // Settings is a floating pane centered over the page area, with a live preview at the top.
+  $("gear").onclick = () => {
+    const m = $("gearmenu");
+    openMenu(m, $("gear"));
+    const strip = $("strip").offsetWidth, w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = (side() === "right" ? (innerWidth - strip - w) / 2 : strip + (innerWidth - strip - w) / 2) + "px";
+    m.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
+  };
+  $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => { send({ cmd: "set_edge", edge: b.dataset.edge }); closeMenus(); });
   const isMac = /Mac/.test(navigator.userAgent);
   const MATERIALS = isMac
@@ -285,7 +308,14 @@
   // Built-in colors, shown in the pickers until the user picks their own (dark / light).
   const COLOR_DEFAULTS = { accent: ["#6fb3a8", "#2f8f80"], mine: ["#1f5f56", "#d7f0eb"], theirs: ["#2a2d33", "#ffffff"] };
   const pickColors = () => { const c = {}; document.querySelectorAll("[data-c]").forEach(i => c[i.dataset.c] = i.dataset.set ? i.value : null); return c; };
-  document.querySelectorAll("[data-c]").forEach(i => i.onchange = () => { i.dataset.set = "1"; send({ cmd: "set_colors", colors: pickColors() }); });
+  document.querySelectorAll("[data-c]").forEach(i => {
+    i.oninput = () => previewColors(); // preview follows the picker while it's dragged
+    i.onchange = () => { i.dataset.set = "1"; send({ cmd: "set_colors", colors: pickColors() }); };
+  });
+  function previewColors() {
+    const pv = $("spreview").style;
+    document.querySelectorAll("[data-c]").forEach(i => pv.setProperty("--pv-" + i.dataset.c, i.value));
+  }
   $("resetcolors").onclick = () => { send({ cmd: "set_colors", colors: {} }); closeMenus(); };
   function renderColors() {
     const c = S.colors || {}, light = matchMedia("(prefers-color-scheme: light)").matches;
@@ -295,6 +325,7 @@
       if (v) i.dataset.set = "1"; else delete i.dataset.set;
     });
     if (c.accent) document.documentElement.style.setProperty("--acc", c.accent); else document.documentElement.style.removeProperty("--acc");
+    previewColors();
   }
   function renderMaterials() {
     const active = S.material === "auto" ? (isMac ? "frosted" : "mica") : S.material;
