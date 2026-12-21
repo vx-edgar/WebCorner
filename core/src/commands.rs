@@ -15,6 +15,9 @@ pub enum Command {
     SelectTab { pad: PadId, tab: TabId },
     /// From the address bar: a site or a search, loaded in `tab`.
     Navigate { tab: TabId, url: String },
+    /// Ctrl+1..9 / Shift+1..9, like Chrome: 1-8 pick that one, 9 the last.
+    SelectTabIndex { n: usize },
+    SelectPadIndex { n: usize },
     SetShields { pad: PadId, on: bool },
     SetNotifications { pad: PadId, on: bool },
     ToggleStay,
@@ -41,6 +44,15 @@ pub fn zoom_step(cur: f64, dir: i32) -> f64 {
         1 => ZOOM_LEVELS.iter().copied().find(|&z| z > cur + 1e-6).unwrap_or(5.0),
         -1 => ZOOM_LEVELS.iter().rev().copied().find(|&z| z < cur - 1e-6).unwrap_or(0.25),
         _ => 1.0,
+    }
+}
+
+/// Chrome's number keys: 1..=8 the nth item, 9 the last.
+pub fn nth_index(n: usize, len: usize) -> Option<usize> {
+    match n {
+        1..=8 if n <= len => Some(n - 1),
+        9 if len > 0 => Some(len - 1),
+        _ => None,
     }
 }
 
@@ -106,6 +118,15 @@ mod tests {
         assert_eq!(zoom_step(0.25, -1), 0.25);
         assert_eq!(zoom_step(1.3, -1), 1.25);
         assert_eq!(zoom_step(2.5, 0), 1.0);
+    }
+    #[test] fn number_keys_like_chrome() {
+        assert_eq!(nth_index(1, 3), Some(0));
+        assert_eq!(nth_index(3, 3), Some(2));
+        assert_eq!(nth_index(4, 3), None);
+        assert_eq!(nth_index(9, 3), Some(2));
+        assert_eq!(nth_index(9, 0), None);
+        assert_eq!(nth_index(0, 3), None);
+        assert_eq!(parse(r#"{"cmd":"select_pad_index","n":2}"#), Some(Command::SelectPadIndex { n: 2 }));
     }
     #[test] fn parses_tuck_and_stay() {
         assert_eq!(parse(r#"{"cmd":"tuck"}"#), Some(Command::Tuck));

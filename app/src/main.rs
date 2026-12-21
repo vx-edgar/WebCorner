@@ -177,6 +177,17 @@ impl App {
             }
             Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
+            Command::SelectTabIndex { n } => {
+                let Some(p) = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id)) else { return };
+                let Some(i) = commands::nth_index(n, p.tabs.len()) else { return };
+                let (pad, tab) = (p.id, p.tabs[i].id);
+                s.select_tab(pad, tab);
+            }
+            Command::SelectPadIndex { n } => {
+                let Some(i) = commands::nth_index(n, s.pads.len()) else { return };
+                let pad = s.pads[i].id;
+                s.select_pad(pad);
+            }
             Command::Navigate { tab, url } => {
                 let Some(url) = session::address_to_url(&url) else { return };
                 s.set_tab_url(tab, &url);
@@ -456,6 +467,7 @@ fn main() -> wry::Result<()> {
     let ipc_proxy = proxy.clone();
     let chrome = WebViewBuilder::new()
         .with_html(include_str!("../assets/chrome.html"))
+        .with_initialization_script(include_str!("../assets/keys.js"))
         .with_transparent(true)
         .with_bounds(units::bounds(Rect { x: 0, y: 0, w: shown.w, h: shown.h }))
         .with_ipc_handler(move |req| {

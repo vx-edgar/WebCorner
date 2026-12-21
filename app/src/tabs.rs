@@ -1,5 +1,6 @@
 //! Content web views: one per open tab, each pad with its own cookie/storage store.
 use crate::UserEvent;
+use drift_core::commands::{self, Command};
 use drift_core::layout::Rect;
 use drift_core::session::{Pad, PadId, Session, TabId};
 use std::collections::HashMap;
@@ -188,12 +189,17 @@ fn build_view(
         .with_visible(visible)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_initialization_script(include_str!("../assets/editing.js"))
+        .with_initialization_script(include_str!("../assets/keys.js"))
         // Windows: WebView2's own Ctrl +/-/0, Ctrl+wheel and pinch zoom. macOS: zoom.js sends keys to us.
         .with_hotkeys_zoom(cfg!(windows))
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/zoom.js") } else { "" })
         .with_initialization_script(notify_js)
         .with_ipc_handler(move |req| {
-            if let Some(b) = crate::editing_message(req.body()) {
+            // Pages may only send the number-key shortcuts, never other panel commands.
+            let key = matches!(commands::parse(req.body()), Some(Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. }));
+            if key {
+                let _ = p_ipc.send_event(UserEvent::Ipc(req.body().clone()));
+            } else if let Some(b) = crate::editing_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::PageEditing(b));
             } else if let Some(dir) = zoom_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::Zoom(tab, dir));
