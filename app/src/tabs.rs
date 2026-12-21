@@ -219,6 +219,7 @@ fn build_view(
     let (p_ipc, p_load, p_title, p_new) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
     let notify_js = include_str!("../assets/notify.js").replace("__driftNotify__", if pad.notifications { "true" } else { "false" });
     let shields = pad.shields;
+    let comms = pad.comms;
     let pad = pad.id;
     let mut builder = builder;
     if shields {
@@ -241,6 +242,8 @@ fn build_view(
         }
         true
     });
+    // Comms pages see through to the window's material (glass.js clears their backgrounds).
+    let builder = if comms { builder.with_transparent(true).with_initialization_script(include_str!("../assets/glass.js")) } else { builder };
     let view = builder
         .with_url(url)
         .with_bounds(crate::units::bounds(content))
