@@ -220,7 +220,8 @@ impl App {
     /// The save dialog, starting in the folder used last time (else Downloads); remembers the choice.
     fn ask_save_path(&mut self, name: &str) -> Option<PathBuf> {
         let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from));
-        let mut dialog = rfd::FileDialog::new().set_title("Save download").set_file_name(name);
+        // Parented to the panel: the panel stays on top of other windows, so a dialog without a parent opened behind it.
+        let mut dialog = rfd::FileDialog::new().set_title("Save download").set_parent(&self.window).set_file_name(name);
         if let Some(d) = dir {
             dialog = dialog.set_directory(d);
         }
@@ -233,7 +234,7 @@ impl App {
     /// A magnet link or .torrent: pick a folder (starting at the last one used), then hand it to the torrent engine.
     fn add_torrent(&mut self, url: &str) {
         let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from));
-        let mut dialog = rfd::FileDialog::new().set_title("Save torrent to folder");
+        let mut dialog = rfd::FileDialog::new().set_title("Save torrent to folder").set_parent(&self.window);
         if let Some(d) = dir {
             dialog = dialog.set_directory(d);
         }
@@ -357,7 +358,7 @@ impl App {
     /// Start syncing through a folder. If another computer already syncs there, take its setup
     /// (this computer's is copied into that folder first); otherwise this computer's goes there.
     fn choose_sync_folder(&mut self) {
-        let Some(dir) = rfd::FileDialog::new().set_title("Pick a folder in iCloud Drive, OneDrive or Dropbox").pick_folder() else { return };
+        let Some(dir) = rfd::FileDialog::new().set_title("Pick a folder in iCloud Drive, OneDrive or Dropbox").set_parent(&self.window).pick_folder() else { return };
         self.session.settings.sync_dir = Some(dir.clone());
         self.sync_mtime = None;
         if drift_core::sync::read(&dir).is_some() {
@@ -507,13 +508,13 @@ impl App {
                 return;
             }
             Command::OpenTorrentFile => {
-                if let Some(f) = rfd::FileDialog::new().set_title("Open torrent file").add_filter("Torrent", &["torrent"]).pick_file() {
+                if let Some(f) = rfd::FileDialog::new().set_title("Open torrent file").set_parent(&self.window).add_filter("Torrent", &["torrent"]).pick_file() {
                     self.add_torrent(&f.to_string_lossy());
                 }
                 return;
             }
             Command::ChooseDownloadFolder => {
-                let mut dialog = rfd::FileDialog::new().set_title("Save downloads to");
+                let mut dialog = rfd::FileDialog::new().set_title("Save downloads to").set_parent(&self.window);
                 if let Some(d) = s.settings.download_dir.clone().filter(|d| d.is_dir()) {
                     dialog = dialog.set_directory(d);
                 }
