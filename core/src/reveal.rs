@@ -7,7 +7,7 @@ pub const EDGE_PX: f64 = 2.0;
 pub const CORNER_PX: f64 = 6.0;
 pub const DWELL_MS: u64 = 100;
 pub const LEAVE_GRACE_MS: u64 = 400;
-pub const SLIDE_MS: u64 = 180;
+pub const SLIDE_MS: u64 = 260;
 pub const LEAVE_MARGIN_PX: f64 = 8.0;
 
 pub struct Inputs {
@@ -72,9 +72,10 @@ fn grown(r: Rect, by: f64) -> (f64, f64, f64, f64) {
     (r.x as f64 - by, r.y as f64 - by, (r.x + r.w) as f64 + by, (r.y + r.h) as f64 + by)
 }
 
-fn ease_out(t: f32) -> f32 {
+/// Soft ease-in-out (sine): starts and ends gently.
+fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
+    (1.0 - (std::f32::consts::PI * t).cos()) / 2.0
 }
 
 impl Reveal {
@@ -147,8 +148,8 @@ impl Reveal {
         match self.phase {
             Phase::Hidden => 0.0,
             Phase::Shown => 1.0,
-            Phase::Showing { since_ms } => ease_out(t(since_ms)),
-            Phase::Hiding { since_ms } => 1.0 - ease_out(t(since_ms)),
+            Phase::Showing { since_ms } => ease(t(since_ms)),
+            Phase::Hiding { since_ms } => 1.0 - ease(t(since_ms)),
         }
     }
 
@@ -220,10 +221,10 @@ mod tests {
         let mut t = from;
         while t <= to { r.tick(edge, &f(t)); t += 10; }
     }
-    /// A Reveal that is Shown at t=300 with the pointer at the edge.
+    /// A Reveal that is Shown at t=400 with the pointer at the edge.
     fn shown() -> Reveal {
         let mut r = Reveal::new();
-        run(&mut r, Edge::Right, 0, 300, |t| inp(t, (1919.0, 500.0)));
+        run(&mut r, Edge::Right, 0, 400, |t| inp(t, (1919.0, 500.0)));
         assert_eq!(r.phase, Phase::Shown);
         r.wants_focus();
         r
@@ -238,7 +239,7 @@ mod tests {
         assert_eq!(r.phase, Phase::Hidden);
         r.tick(Edge::Right, &inp(110, (1919.0, 500.0)));
         assert!(is_showing(r.phase));
-        r.tick(Edge::Right, &inp(300, (1919.0, 500.0)));
+        r.tick(Edge::Right, &inp(400, (1919.0, 500.0)));
         assert_eq!(r.phase, Phase::Shown);
     }
 
@@ -279,7 +280,7 @@ mod tests {
         assert_eq!(r.phase, Phase::Shown);
         r.tick(Edge::Right, &inp(1410, (100.0, 500.0)));
         assert!(is_hiding(r.phase));
-        r.tick(Edge::Right, &inp(1600, (100.0, 500.0)));
+        r.tick(Edge::Right, &inp(1700, (100.0, 500.0)));
         assert_eq!(r.phase, Phase::Hidden);
     }
 
@@ -331,9 +332,9 @@ mod tests {
         let mut r = shown();
         r.tuck(1000);
         assert!(is_hiding(r.phase));
-        run(&mut r, Edge::Right, 1000, 1200, |t| inp(t, (1919.0, 500.0)));
+        run(&mut r, Edge::Right, 1000, 1300, |t| inp(t, (1919.0, 500.0)));
         assert_eq!(r.phase, Phase::Hidden);
-        run(&mut r, Edge::Right, 1200, 2200, |t| inp(t, (1919.0, 500.0)));
+        run(&mut r, Edge::Right, 1300, 2200, |t| inp(t, (1919.0, 500.0)));
         assert_eq!(r.phase, Phase::Hidden);
         r.tick(Edge::Right, &inp(2300, (1000.0, 500.0)));
         run(&mut r, Edge::Right, 2400, 2510, |t| inp(t, (1919.0, 500.0)));
@@ -370,9 +371,10 @@ mod tests {
         assert_eq!(r.progress(0), 0.0);
         r.show_now(1000);
         assert_eq!(r.progress(1000), 0.0);
-        let mid = r.progress(1090);
-        assert!(mid > 0.5 && mid < 1.0, "ease-out is past halfway at half time: {mid}");
-        assert_eq!(r.progress(1180), 1.0);
+        assert!(r.progress(1065) < 0.25, "soft start");
+        assert!((r.progress(1130) - 0.5).abs() < 1e-3, "halfway at half time");
+        assert!(r.progress(1195) > 0.75, "soft finish");
+        assert_eq!(r.progress(1260), 1.0);
         assert_eq!(r.progress(5000), 1.0);
     }
 
