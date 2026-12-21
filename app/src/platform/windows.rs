@@ -188,7 +188,10 @@ pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
         let Some(cmd) = drift_core::commands::shortcut(key, down(VK_CONTROL), down(VK_MENU), down(VK_SHIFT)) else {
             return Ok(());
         };
-        unsafe { args.SetHandled(true)? };
+        // Ctrl+Z still reaches the page (its undo); the app reopens a tab only when nothing is being typed.
+        if !(key == 'Z' && !down(VK_SHIFT)) {
+            unsafe { args.SetHandled(true)? };
+        }
         let _ = p.send_event(UserEvent::Ipc(cmd));
         Ok(())
     }));

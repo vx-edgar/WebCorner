@@ -110,7 +110,8 @@
   body:not(.vtabs) .tab:not(.pinned) { min-width:28px; }
   body:not(.vtabs) .tab:not(.sel):not(:hover) .x { display:none; }
   /* The active tab shows its whole title; it's cut only when the bar can't fit it next to the icons. */
-  body:not(.vtabs) .tab.sel:not(.pinned) { flex:0 1 auto; min-width:0; max-width:none; }
+  /* The active tab never shrinks: the other tabs scroll instead. */
+  body:not(.vtabs) .tab.sel:not(.pinned) { flex:none; min-width:0; max-width:70%; }
   body:not(.vtabs) .tab:not(.sel):not(.pinned):not(.nofav) > span:not(.badge):not(.fav) { display:none; }
   body:not(.vtabs) .tab:not(.sel):not(.pinned) { flex:none; width:28px; padding:0 6px; justify-content:center; overflow:hidden; }
   .tab.asleep { opacity:.45; font-style:italic; }
@@ -131,8 +132,9 @@
   .tab .fav { width:16px; height:16px; border-radius:3px; flex:none; margin-left:-4px; }
   /* Site icons as one-color glyphs, like the messenger icons: white in dark mode, near-black in light. */
   .padglyph { width:20px; height:20px; }
-  .tab img.fav, .pad img, .hp img { filter:brightness(0) invert(.9); }
-  @media (prefers-color-scheme: light) { .tab img.fav, .pad img, .hp img { filter:brightness(0) invert(.12); } }
+  /* One-color icons that keep their inner shape (a flat silhouette turns YouTube or Google into a blob). */
+  .tab img.fav, .pad img, .hp img { filter:grayscale(1) contrast(1.2) brightness(1.5); }
+  @media (prefers-color-scheme: light) { .tab img.fav, .pad img, .hp img { filter:grayscale(1) contrast(1.2) brightness(.8); } }
   .glyph { display:flex; align-items:center; justify-content:center; } .glyph svg { width:100%; height:100%; fill:var(--glyph); stroke:none; }
   .tab.pinned .fav.glyph { margin:0; } .dic .glyph { width:62%; height:62%; }
   #fold { display:none; align-self:flex-end; color:var(--dim); width:26px; height:22px; border-radius:6px; justify-content:center; align-items:center; flex:none; }

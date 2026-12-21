@@ -180,11 +180,14 @@ pub struct Session {
     /// The Home dashboard of every pad's tabs is showing instead of a page. Not saved.
     #[serde(skip)]
     pub home: bool,
+    /// Recently closed tabs (pad, position, tab), newest last, for Ctrl+Z. Not saved.
+    #[serde(skip)]
+    pub closed: Vec<(PadId, usize, Tab)>,
 }
 
 impl Default for Session {
     fn default() -> Self {
-        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), home: false }
+        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), home: false, closed: Vec::new() }
     }
 }
 
@@ -446,10 +449,31 @@ impl Session {
     pub fn close_tab(&mut self, pad: PadId, tab: TabId) {
         let Some(p) = self.pad_mut(pad) else { return };
         let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
-        p.tabs.remove(i);
+        let t = p.tabs.remove(i);
         if p.selected_tab == Some(tab) {
             p.selected_tab = neighbour(i, p.tabs.len()).map(|j| p.tabs[j].id);
         }
+        // A removed Comms account loses its sign-in data, so it isn't offered back.
+        if t.account.is_none() {
+            self.closed.push((pad, i, t));
+            if self.closed.len() > 20 {
+                self.closed.remove(0);
+            }
+        }
+    }
+
+    /// Ctrl+Z: the last closed tab comes back where it was, selected.
+    pub fn reopen_closed_tab(&mut self) -> Option<TabId> {
+        while let Some((pad, i, t)) = self.closed.pop() {
+            let Some(p) = self.pad_mut(pad) else { continue }; // its pad was removed since
+            let id = t.id;
+            p.tabs.insert(i.min(p.tabs.len()), t);
+            p.selected_tab = Some(id);
+            self.selected_pad = Some(pad);
+            self.home = false;
+            return Some(id);
+        }
+        None
     }
 
     pub fn select_tab(&mut self, pad: PadId, tab: TabId) {
@@ -720,6 +744,21 @@ mod tests {
     fn tab_order(s: &Session, pad: PadId) -> Vec<String> {
         let p = s.pads.iter().find(|p| p.id == pad).unwrap();
         p.tabs.iter().map(|t| format!("{}{}{}", t.url.trim_start_matches("https://").trim_end_matches(".com/"), if t.pinned { "*" } else { "" }, t.group.as_deref().map(|g| format!("@{g}")).unwrap_or_default())).collect()
+    }
+
+    #[test]
+    fn closed_tabs_come_back_in_place_newest_first() {
+        let (mut s, p, t) = three_tabs();
+        s.close_tab(p, t[1]);
+        s.close_tab(p, t[0]);
+        s.home = true;
+        assert_eq!(s.reopen_closed_tab(), Some(t[0]));
+        assert_eq!(s.reopen_closed_tab(), Some(t[1]));
+        assert_eq!(tab_order(&s, p), ["a", "b", "c"]);
+        assert_eq!((s.pads[0].selected_tab, s.home), (Some(t[1]), false));
+        assert_eq!(s.reopen_closed_tab(), None);
+        let saved: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(saved.closed.is_empty(), "not saved");
     }
 
     #[test]

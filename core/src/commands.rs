@@ -37,6 +37,8 @@ pub enum Command {
     /// Ctrl+T / Ctrl+W: in the current pad.
     NewActiveTab,
     CloseActiveTab,
+    /// Ctrl+Z (when not typing) / Ctrl+Shift+T: bring back the last closed tab.
+    ReopenClosedTab,
     /// Ctrl+H: unload the current tab.
     HibernateActiveTab,
     HibernateTab { pad: PadId, tab: TabId },
@@ -83,9 +85,10 @@ pub fn zoom_step(cur: f64, dir: i32) -> f64 {
 /// Ctrl+W close tab. `key` is the key's letter or digit ('T', '3'); `ctrl` means Cmd too on macOS.
 pub fn shortcut(key: char, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
     if shift {
-        return None;
+        return (ctrl && !alt && key.eq_ignore_ascii_case(&'t')).then(|| json!({"cmd": "reopen_closed_tab"}).to_string());
     }
     let cmd = match (key.to_ascii_uppercase(), ctrl, alt) {
+        ('Z', true, false) => json!({"cmd": "reopen_closed_tab"}),
         (d @ '1'..='9', true, false) => json!({"cmd": "select_tab_index", "n": d as usize - '0' as usize}),
         (d @ '1'..='9', false, true) => json!({"cmd": "select_pad_index", "n": d as usize - '0' as usize}),
         ('T', true, false) => json!({"cmd": "new_active_tab"}),
@@ -209,6 +212,8 @@ mod tests {
         assert_eq!(c('h', true, false, false), Some(Command::HibernateActiveTab));
         assert_eq!(c('3', true, true, false), None, "Ctrl+Alt is AltGr: types characters");
         assert_eq!(c('3', false, false, true), None);
+        assert_eq!(c('z', true, false, false), Some(Command::ReopenClosedTab));
+        assert_eq!(c('T', true, false, true), Some(Command::ReopenClosedTab));
         assert_eq!(c('3', false, false, false), None);
         assert_eq!(c('0', true, false, false), None, "Ctrl+0 is zoom reset");
     }

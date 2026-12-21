@@ -409,7 +409,7 @@ impl App {
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
-        let by_key = matches!(c, Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. } | Command::CloseActiveTab | Command::HibernateActiveTab);
+        let by_key = matches!(c, Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. } | Command::CloseActiveTab | Command::HibernateActiveTab | Command::ReopenClosedTab);
         let s = &mut self.session;
         match c {
             Command::AddPad { url } => {
@@ -500,6 +500,13 @@ impl App {
             }
             Command::HibernateTab { pad, tab } => {
                 s.hibernate_tab(pad, tab);
+            }
+            // Ctrl+Z while typing is the page's own undo.
+            Command::ReopenClosedTab => {
+                if self.editing {
+                    return;
+                }
+                s.reopen_closed_tab();
             }
             Command::CloseActiveTab => {
                 let Some((pad, tab)) = s.active_tab() else { return };
