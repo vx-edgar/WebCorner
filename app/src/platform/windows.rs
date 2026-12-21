@@ -19,6 +19,20 @@ pub fn window_builder(b: WindowBuilder) -> WindowBuilder {
     b.with_skip_taskbar(true)
 }
 
+/// The foreground top-level window. Used instead of tao's Focused events, which fire `false`
+/// whenever focus moves into a page's WebView2 child window.
+pub fn foreground() -> Option<isize> {
+    let h = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    Some(h.0 as isize)
+}
+
+pub fn hwnd(window: &tao::window::Window) -> Option<isize> {
+    use tao::platform::windows::WindowExtWindows;
+    Some(window.hwnd())
+}
+
+pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}
+
 /// Hiding the window already moves focus to the next window on Windows.
 pub fn give_back_focus(_target: &EventLoopWindowTarget<UserEvent>, _had_focus: bool) {}
 

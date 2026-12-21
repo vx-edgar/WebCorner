@@ -10,3 +10,10 @@ pub fn give_back_focus(_target: &EventLoopWindowTarget<UserEvent>, _had_focus: b
 pub fn start_shields(_proxy: &EventLoopProxy<UserEvent>) {}
 pub fn compile_rules(_chunks: Vec<String>) {}
 pub fn attach_shields(_view: &wry::WebView, _on: bool) {}
+pub fn foreground() -> Option<isize> {
+    None
+}
+pub fn hwnd(_window: &tao::window::Window) -> Option<isize> {
+    None
+}
+pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}

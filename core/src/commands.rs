@@ -29,8 +29,8 @@ pub fn parse(json: &str) -> Option<Command> {
     serde_json::from_str(json).ok()
 }
 
-/// The object `window.render(state)` receives in chrome.html.
-pub fn ui_state_json(s: &Session, stay: bool) -> String {
+/// The object `window.render(state)` receives in chrome.html. `material` is the one actually applied.
+pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
     let pads: Vec<_> = s
         .pads
         .iter()
@@ -48,7 +48,7 @@ pub fn ui_state_json(s: &Session, stay: bool) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": s.settings.material }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material }).to_string()
 }
 
 #[cfg(test)]
@@ -61,8 +61,8 @@ mod tests {
     #[test] fn parses_set_material() {
         use crate::session::Material;
         assert_eq!(parse(r#"{"cmd":"set_material","material":"mica"}"#), Some(Command::SetMaterial { material: Material::Mica }));
-        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false)).unwrap();
-        assert_eq!(v["material"], "auto");
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
+        assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
     }
     #[test] fn parses_tuck_and_stay() {
         assert_eq!(parse(r#"{"cmd":"tuck"}"#), Some(Command::Tuck));
@@ -80,7 +80,7 @@ mod tests {
     #[test] fn ui_state_has_pads_and_selection() {
         let mut s = Session::default();
         let p = s.add_pad("x.com").unwrap();
-        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, Material::Auto)).unwrap();
         assert_eq!(v["selected_pad"], p.to_string());
         assert_eq!(v["pads"][0]["favicon"], "https://x.com/favicon.ico");
         assert_eq!(v["pads"][0]["tabs"][0]["url"], "https://x.com/");

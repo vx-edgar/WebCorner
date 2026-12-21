@@ -44,7 +44,7 @@ impl Shields {
     }
 }
 
-/// `http://` → `https://`, except localhost, `*.local` and IP literals.
+/// `http://` → `https://`, except localhost, `*.local`, single-label hosts, IP literals and custom ports.
 pub fn https_upgrade(url: &str) -> Option<String> {
     let mut u = url::Url::parse(url).ok()?;
     if u.scheme() != "http" {
@@ -54,10 +54,13 @@ pub fn https_upgrade(url: &str) -> Option<String> {
         url::Host::Ipv4(_) | url::Host::Ipv6(_) => return None,
         url::Host::Domain(d) => {
             let d = d.to_ascii_lowercase();
-            if d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local") {
+            if !d.contains('.') || d.ends_with(".localhost") || d.ends_with(".local") {
                 return None;
             }
         }
+    }
+    if u.port().is_some() {
+        return None;
     }
     u.set_scheme("https").ok()?;
     Some(u.to_string())
@@ -66,7 +69,8 @@ pub fn https_upgrade(url: &str) -> Option<String> {
 /// The same upgrade as `https_upgrade`, as WebKit content rules (macOS applies it to every load).
 pub fn https_upgrade_rules_json() -> String {
     let ignore = [
-        r"^http://localhost[:/]",
+        r"^http://[^./:]+[:/]",
+        r"^http://[^/]*:[0-9]+/",
         r"^http://[^/:]*\.localhost[:/]",
         r"^http://[^/:]*\.local[:/]",
         r"^http://[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+[:/]",
@@ -75,6 +79,26 @@ pub fn https_upgrade_rules_json() -> String {
     let mut rules = vec![serde_json::json!({"trigger": {"url-filter": "^http://"}, "action": {"type": "make-https"}})];
     rules.extend(ignore.iter().map(|f| serde_json::json!({"trigger": {"url-filter": f}, "action": {"type": "ignore-previous-rules"}})));
     serde_json::Value::Array(rules).to_string()
+}
+
+/// One tab's HTTPS upgrades, with a way out of loops: if the page we upgraded comes back
+/// as http (the https site redirects to http), the second time it loads as http.
+#[derive(Default)]
+pub struct UpgradeGuard {
+    last: Option<String>,
+}
+
+impl UpgradeGuard {
+    /// `Some(https_url)` to load instead of `url`, or `None` to let `url` load.
+    pub fn decide(&mut self, url: &str) -> Option<String> {
+        if self.last.as_deref() == Some(url) {
+            self.last = None;
+            return None;
+        }
+        let up = https_upgrade(url)?;
+        self.last = Some(url.to_string());
+        Some(up)
+    }
 }
 
 const CHUNK: usize = 50_000;
@@ -124,11 +148,24 @@ mod tests {
         assert_eq!(https_upgrade("http://192.168.1.1/"), None);
         assert_eq!(https_upgrade("http://[::1]:8080/"), None);
         assert_eq!(https_upgrade("http://printer.local/"), None);
-        assert_eq!(https_upgrade("http://example.com:8080/"), Some("https://example.com:8080/".into()));
+        assert_eq!(https_upgrade("http://example.com:8080/"), None, "custom ports usually have no TLS");
+        assert_eq!(https_upgrade("http://router/"), None, "single-label intranet hosts");
         assert_eq!(https_upgrade("garbage"), None);
     }
+    #[test] fn upgrade_guard_lets_a_redirect_back_to_http_through() {
+        let mut g = UpgradeGuard::default();
+        assert_eq!(g.decide("http://shop.example/").as_deref(), Some("https://shop.example/"));
+        // https://shop.example/ redirected back to http: let it load instead of looping.
+        assert_eq!(g.decide("http://shop.example/"), None);
+        // A different http page is upgraded again.
+        assert_eq!(g.decide("http://news.example/").as_deref(), Some("https://news.example/"));
+        assert_eq!(g.decide("https://news.example/"), None);
+    }
+
     /// Applies the WebKit rules the way WebKit does: later ignore-previous-rules undoes earlier matches.
     fn webkit_upgrades(url: &str) -> bool {
+        // WebKit matches canonical URLs (default port dropped, host lowercased).
+        let url = &url::Url::parse(url).map(|u| u.to_string()).unwrap_or_else(|_| url.to_string());
         let rules: Vec<serde_json::Value> = serde_json::from_str(&https_upgrade_rules_json()).unwrap();
         let mut upgrade = false;
         for r in rules {
@@ -146,7 +183,8 @@ mod tests {
     #[test] fn webkit_https_rules_agree_with_https_upgrade() {
         for url in ["http://example.com/a?b=1", "https://example.com/", "http://localhost:3000/", "http://localhost/",
                     "http://192.168.1.1/", "http://10.0.0.2:8080/x", "http://[::1]:8080/", "http://printer.local/",
-                    "http://example.com:8080/", "http://localhost.example.com/", "http://app.localhost/"] {
+                    "http://example.com:8080/", "http://localhost.example.com/", "http://app.localhost/",
+                    "http://router/", "http://nas:5000/", "http://example.com:80/"] {
             assert_eq!(webkit_upgrades(url), https_upgrade(url).is_some(), "{url}");
         }
     }

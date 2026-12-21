@@ -1,7 +1,16 @@
 // Tells Drift when a text field has focus, so the panel doesn't slide away mid-typing.
 (() => {
-  if (window.top !== window) return;
-  const editable = e => e.target && e.target.matches && e.target.matches("input, textarea, [contenteditable], [contenteditable] *");
-  addEventListener("focusin", e => { if (editable(e)) window.ipc.postMessage('{"editing":true}'); }, true);
-  addEventListener("focusout", e => { if (editable(e)) window.ipc.postMessage('{"editing":false}'); }, true);
+  if (!window.ipc) return;
+  const TEXT = /^(text|search|email|url|tel|password|number|date|datetime-local|month|week|time)$/;
+  const isText = el => {
+    if (!el || !el.matches) return false;
+    if (el.isContentEditable) return true;
+    if (el.matches("textarea")) return true;
+    return el.matches("input") && TEXT.test((el.type || "text").toLowerCase());
+  };
+  const send = on => window.ipc.postMessage(on ? '{"editing":true}' : '{"editing":false}');
+  // composedPath()[0] sees through shadow DOM to the real field.
+  addEventListener("focusin", e => { if (isText(e.composedPath()[0])) send(true); }, true);
+  addEventListener("focusout", e => { if (isText(e.composedPath()[0])) send(false); }, true);
+  addEventListener("pagehide", () => send(false));
 })();

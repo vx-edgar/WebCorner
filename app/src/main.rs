@@ -5,6 +5,7 @@ mod material;
 mod notify;
 mod platform;
 mod tabs;
+mod units;
 
 use drift_core::commands::{self, Command};
 use drift_core::layout::{self, layout, Rect};
@@ -12,7 +13,6 @@ use drift_core::reveal::{panel_x, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use tao::dpi::{PhysicalPosition, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder, WindowId};
@@ -43,6 +43,9 @@ pub struct App {
     reveal: Reveal,
     stay: bool,
     editing: bool,
+    material: drift_core::session::Material,
+    /// Windows: the foreground window when the panel began to show; only a change from it hides the panel.
+    fg_at_show: Option<isize>,
     /// Which of our windows has focus, if any.
     focused: Option<WindowId>,
     monitor: Rect,
@@ -62,17 +65,12 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn monitor_rect(m: &tao::monitor::MonitorHandle) -> Rect {
-    let (p, s) = (m.position(), m.size());
-    Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }
-}
-
 /// The monitor under the pointer, else the primary one.
 fn pick_monitor(target: &EventLoopWindowTarget<UserEvent>) -> (Rect, f64) {
-    let pointer = target.cursor_position().ok();
-    let under = pointer.and_then(|p| target.available_monitors().find(|m| monitor_rect(m).contains(p.x, p.y)));
+    let pointer = units::pointer(target);
+    let under = pointer.and_then(|(x, y)| target.available_monitors().find(|m| units::monitor_rect(m).contains(x, y)));
     match under.or_else(|| target.primary_monitor()) {
-        Some(m) => (monitor_rect(&m), m.scale_factor()),
+        Some(m) => (units::monitor_rect(&m), units::scale(&m)),
         None => (Rect { x: 0, y: 0, w: 1440, h: 900 }, 1.0),
     }
 }
@@ -93,7 +91,7 @@ impl App {
     }
 
     fn refresh_ui(&self) {
-        let js = format!("render({})", commands::ui_state_json(&self.session, self.stay));
+        let js = format!("render({})", commands::ui_state_json(&self.session, self.stay, self.material));
         let _ = self.chrome.evaluate_script(&js);
     }
 
@@ -111,11 +109,8 @@ impl App {
     /// Size the window and its views to the monitor; position it for the current slide progress.
     fn relayout(&mut self) {
         let (w, h) = (self.width_px(), self.monitor.h);
-        self.window.set_inner_size(PhysicalSize::new(w as u32, h as u32));
-        let _ = self.chrome.set_bounds(wry::Rect {
-            position: PhysicalPosition::new(0, 0).into(),
-            size: PhysicalSize::new(w as u32, h as u32).into(),
-        });
+        self.window.set_inner_size(units::size(w, h));
+        let _ = self.chrome.set_bounds(units::bounds(Rect { x: 0, y: 0, w, h }));
         self.sync_tabs();
         self.place();
     }
@@ -123,7 +118,7 @@ impl App {
     fn place(&self) {
         let p = self.reveal.progress(self.now_ms());
         let x = panel_x(self.session.settings.edge, self.monitor, self.width_px(), p);
-        self.window.set_outer_position(PhysicalPosition::new(x, self.monitor.y));
+        self.window.set_outer_position(units::pos(x, self.monitor.y));
     }
 
     fn sync_tabs(&mut self) {
@@ -170,7 +165,7 @@ impl App {
             }
             Command::SetMaterial { material } => {
                 s.settings.material = material;
-                material::apply(&self.window, material);
+                self.material = material::apply(&self.window, material);
             }
             Command::ToggleStay => self.stay = !self.stay,
             Command::Tuck => {
@@ -203,6 +198,7 @@ impl App {
         match e {
             UserEvent::Ipc(body) => {
                 if let Some(c) = commands::parse(&body) {
+                    self.editing = false; // the click moved focus out of the page
                     self.apply(c, target, flow);
                 } else if let Some(b) = editing_message(&body) {
                     self.editing = b;
@@ -244,8 +240,7 @@ impl App {
             }
             UserEvent::TabTitle(tab, title) => {
                 self.session.set_tab_title(tab, &title);
-                self.refresh_ui();
-                self.mark_dirty();
+                self.refresh_ui(); // not saved on its own: some pages tick their title every second
             }
             UserEvent::NewTab(pad, url) => {
                 self.session.new_tab(pad, &url);
@@ -258,9 +253,9 @@ impl App {
 
     /// Monitor unplugged or resolution changed: move to the right monitor and re-fit.
     fn check_monitors(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let all: Vec<(Rect, f64)> = target.available_monitors().map(|m| (monitor_rect(&m), m.scale_factor())).collect();
+        let all: Vec<(Rect, f64)> = target.available_monitors().map(|m| (units::monitor_rect(&m), units::scale(&m))).collect();
         let rects: Vec<Rect> = all.iter().map(|(r, _)| *r).collect();
-        let primary = target.primary_monitor().map(|m| monitor_rect(&m));
+        let primary = target.primary_monitor().map(|m| units::monitor_rect(&m));
         let Some(m) = layout::pick_monitor(&rects, self.monitor, self.panel_rect(), primary) else { return };
         let scale = all.iter().find(|(r, _)| *r == m).map(|(_, s)| *s).unwrap_or(self.scale);
         if m != self.monitor || scale != self.scale {
@@ -273,7 +268,17 @@ impl App {
     /// One step of the reveal animation. Returns how long to wait before the next one.
     fn tick(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Duration {
         let now = self.now_ms();
-        let pointer = target.cursor_position().map(|p| (p.x, p.y)).unwrap_or((-1e9, -1e9));
+        let pointer = units::pointer(target).unwrap_or((-1e9, -1e9));
+        // Windows: focused = the panel is foreground, or nothing new has come forward since it began to
+        // show (SetForegroundWindow can be refused). Once the panel is foreground, any other window hides it.
+        let fg = platform::foreground();
+        if fg.is_some() && fg == platform::hwnd(&self.window) {
+            self.fg_at_show = fg;
+        }
+        let app_focused = match (fg, self.fg_at_show) {
+            (Some(fg), Some(at_show)) => fg == at_show,
+            _ => self.focused.is_some(),
+        };
         let inputs = Inputs {
             now_ms: now,
             pointer,
@@ -282,7 +287,7 @@ impl App {
             editing: self.editing,
             popup_open: false,
             pinned: self.stay,
-            app_focused: self.focused.is_some(),
+            app_focused,
         };
         self.reveal.tick(self.session.settings.edge, &inputs);
 
@@ -290,10 +295,13 @@ impl App {
         if phase != self.last_phase {
             match phase {
                 Phase::Showing { .. } if matches!(self.last_phase, Phase::Hidden) => {
+                    platform::before_show(target);
+                    self.fg_at_show = platform::foreground();
                     self.window.set_visible(true);
                 }
                 Phase::Hidden => {
                     let had_focus = self.focused.is_some();
+                    self.editing = false;
                     self.window.set_visible(false);
                     platform::give_back_focus(target, had_focus);
                 }
@@ -339,8 +347,16 @@ pub fn editing_message(body: &str) -> Option<bool> {
 
 fn main() -> wry::Result<()> {
     let data = data_dir();
-    let session_path = data.join("session.json");
-    let session = session::load(&session_path);
+    let mut session_path = data.join("session.json");
+    let session = match session::load(&session_path) {
+        Ok(s) => s,
+        Err(e) => {
+            // Locked or unreadable (antivirus, sync tools): never save over it; this run keeps its own file.
+            eprintln!("drift: could not read {}: {e}", session_path.display());
+            session_path = data.join("session-unreadable-run.json");
+            Session::default()
+        }
+    };
 
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -357,19 +373,16 @@ fn main() -> wry::Result<()> {
         .with_transparent(true)
         .with_visible(false)
         .with_visible_on_all_workspaces(true)
-        .with_inner_size(PhysicalSize::new(width as u32, monitor.h as u32))
-        .with_position(PhysicalPosition::new(panel_x(session.settings.edge, monitor, width, 0.0), monitor.y));
+        .with_inner_size(units::size(width, monitor.h))
+        .with_position(units::pos(panel_x(session.settings.edge, monitor, width, 0.0), monitor.y));
     let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
-    material::apply(&window, session.settings.material);
+    let applied = material::apply(&window, session.settings.material);
 
     let ipc_proxy = proxy.clone();
     let chrome = WebViewBuilder::new()
         .with_html(include_str!("../assets/chrome.html"))
         .with_transparent(true)
-        .with_bounds(wry::Rect {
-            position: PhysicalPosition::new(0, 0).into(),
-            size: PhysicalSize::new(width as u32, monitor.h as u32).into(),
-        })
+        .with_bounds(units::bounds(Rect { x: 0, y: 0, w: width, h: monitor.h }))
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         })
@@ -378,12 +391,7 @@ fn main() -> wry::Result<()> {
     notify::init();
     platform::start_shields(&proxy);
     if std::env::args().any(|a| a == "--test-notify") {
-        let r = notify_rust::Notification::new()
-            .appname("Drift")
-            .summary("Drift")
-            .body("Notifications work.")
-            .show();
-        eprintln!("drift: test notification: {:?}", r.map(|_| ()));
+        notify::show(uuid::Uuid::nil(), "Drift", "Drift", "Notifications work.", proxy.clone());
     }
 
     let mut app = App {
@@ -394,6 +402,8 @@ fn main() -> wry::Result<()> {
         reveal: Reveal::new(),
         stay: false,
         editing: false,
+        material: applied,
+        fg_at_show: None,
         focused: None,
         monitor,
         scale,

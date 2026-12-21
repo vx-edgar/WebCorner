@@ -20,6 +20,20 @@ pub fn window_builder(b: WindowBuilder) -> WindowBuilder {
     b
 }
 
+/// tao's Focused events are reliable on macOS.
+pub fn foreground() -> Option<isize> {
+    None
+}
+
+pub fn hwnd(_window: &tao::window::Window) -> Option<isize> {
+    None
+}
+
+/// Undo `give_back_focus`: a hidden app's windows can't be shown or focused.
+pub fn before_show(target: &EventLoopWindowTarget<UserEvent>) {
+    target.show_application();
+}
+
 /// After the panel hides: if we still held focus, hand it back to the app the user was in.
 pub fn give_back_focus(target: &EventLoopWindowTarget<UserEvent>, had_focus: bool) {
     if had_focus {

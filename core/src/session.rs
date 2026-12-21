@@ -10,6 +10,7 @@ pub type TabId = uuid::Uuid;
 pub enum Edge {
     Left,
     #[default]
+    #[serde(other)] // unknown values from a newer build; must stay last
     Right,
 }
 
@@ -18,13 +19,14 @@ pub enum Edge {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Material {
-    #[default]
-    Auto,
     Plain,
     Mica,
     Acrylic,
     LiquidGlass,
     Frosted,
+    #[default]
+    #[serde(other)] // unknown values from a newer build; must stay last
+    Auto,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -229,21 +231,20 @@ fn with_suffix(path: &Path, suffix: &str) -> std::path::PathBuf {
     s.into()
 }
 
-/// Missing file → empty session. Unreadable/corrupt file → moved to `<path>.bad`, empty session.
-pub fn load(path: &Path) -> Session {
+/// Missing file → empty session. Corrupt file → moved aside to `<path>.bad-<time>`, empty session.
+/// Unreadable file (locked, permissions) → `Err`, file left untouched; the caller must not save over it.
+pub fn load(path: &Path) -> std::io::Result<Session> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Session::default(),
-        Err(_) => {
-            let _ = std::fs::rename(path, with_suffix(path, ".bad"));
-            return Session::default();
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Session::default()),
+        Err(e) => return Err(e),
     };
     match serde_json::from_str(&text) {
-        Ok(s) => s,
+        Ok(s) => Ok(s),
         Err(_) => {
-            let _ = std::fs::rename(path, with_suffix(path, ".bad"));
-            Session::default()
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let _ = std::fs::rename(path, with_suffix(path, &format!(".bad-{t}")));
+            Ok(Session::default())
         }
     }
 }
@@ -388,13 +389,13 @@ mod tests {
         let (mut s, _, _) = three_tabs();
         s.settings.edge = Edge::Left;
         save(&path, &s).unwrap();
-        assert_eq!(load(&path), s);
+        assert_eq!(load(&path).unwrap(), s);
     }
 
     #[test]
     fn load_missing_file_is_empty() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(&dir.path().join("nope.json")), Session::default());
+        assert_eq!(load(&dir.path().join("nope.json")).unwrap(), Session::default());
     }
 
     #[test]
@@ -402,11 +403,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.json");
         std::fs::write(&path, r#"{"future":1,"pads":[{"id":"6f3c1d2e-0000-4000-8000-000000000000","home_url":"https://x.com/"}]}"#).unwrap();
-        let s = load(&path);
+        let s = load(&path).unwrap();
         assert_eq!(s.version, 1);
         assert_eq!(s.settings.panel_width, 480);
         assert_eq!(s.settings.edge, Edge::Right);
         assert!(s.pads[0].shields && s.pads[0].notifications);
+    }
+
+    fn bad_files(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("session.json.bad")).collect();
+        v.sort();
+        v
     }
 
     #[test]
@@ -414,9 +423,41 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.json");
         std::fs::write(&path, "{not json").unwrap();
-        assert_eq!(load(&path), Session::default());
-        let bad = dir.path().join("session.json.bad");
-        assert_eq!(std::fs::read_to_string(bad).unwrap(), "{not json");
+        assert_eq!(load(&path).unwrap(), Session::default());
+        let bad = bad_files(dir.path());
+        assert_eq!(bad.len(), 1);
+        assert_eq!(std::fs::read_to_string(dir.path().join(&bad[0])).unwrap(), "{not json");
+    }
+
+    #[test]
+    fn second_corruption_keeps_first_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(&path, "{one").unwrap();
+        load(&path).unwrap();
+        std::fs::write(&path, "{two").unwrap();
+        load(&path).unwrap();
+        assert_eq!(bad_files(dir.path()).len(), 2);
+    }
+
+    #[test]
+    fn unreadable_file_is_an_error_and_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::create_dir(&path).unwrap(); // reading a directory fails like a locked file
+        assert!(load(&path).is_err());
+        assert!(path.exists());
+        assert!(bad_files(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn unknown_enum_values_from_newer_builds_fall_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(&path, r#"{"settings":{"edge":"top","material":"holo"},"pads":[]}"#).unwrap();
+        let s = load(&path).unwrap();
+        assert_eq!(s.settings.edge, Edge::Right);
+        assert_eq!(s.settings.material, Material::Auto);
     }
 
     #[test]

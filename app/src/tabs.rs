@@ -4,7 +4,6 @@ use drift_core::layout::Rect;
 use drift_core::session::{Pad, PadId, Session, TabId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tao::dpi::{PhysicalPosition, PhysicalSize};
 use tao::event_loop::EventLoopProxy;
 use tao::window::Window;
 use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
@@ -70,13 +69,6 @@ impl PadContexts {
     }
 }
 
-fn bounds(r: Rect) -> wry::Rect {
-    wry::Rect {
-        position: PhysicalPosition::new(r.x, r.y).into(),
-        size: PhysicalSize::new(r.w.max(1) as u32, r.h.max(1) as u32).into(),
-    }
-}
-
 fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
     let dir = directories::UserDirs::new()?.download_dir()?.to_path_buf();
     let name = suggested
@@ -136,7 +128,7 @@ impl Tabs {
         for (id, v) in &self.views {
             let on = Some(*id) == active;
             if on {
-                let _ = v.set_bounds(bounds(content));
+                let _ = v.set_bounds(crate::units::bounds(content));
             }
             let _ = v.set_visible(on);
         }
@@ -173,7 +165,8 @@ fn build_view(
         #[cfg(not(target_os = "macos"))]
         {
             let p_nav = proxy.clone();
-            builder = builder.with_navigation_handler(move |url| match drift_core::shields::https_upgrade(&url) {
+            let guard = std::cell::RefCell::new(drift_core::shields::UpgradeGuard::default());
+            builder = builder.with_navigation_handler(move |url| match guard.borrow_mut().decide(&url) {
                 // shortcut: no fallback to http if https fails; user turns shields off for that pad.
                 Some(u) => {
                     let _ = p_nav.send_event(UserEvent::LoadUrl(tab, u));
@@ -185,7 +178,7 @@ fn build_view(
     }
     let view = builder
         .with_url(url)
-        .with_bounds(bounds(content))
+        .with_bounds(crate::units::bounds(content))
         .with_visible(visible)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_initialization_script(include_str!("../assets/editing.js"))
@@ -198,8 +191,14 @@ fn build_view(
             }
         })
         .with_on_page_load_handler(move |ev, url| {
-            if matches!(ev, PageLoadEvent::Finished) {
-                let _ = p_load.send_event(UserEvent::TabUrl(tab, url));
+            match ev {
+                // A page that navigates away never reports focusout.
+                PageLoadEvent::Started => {
+                    let _ = p_load.send_event(UserEvent::PageEditing(false));
+                }
+                PageLoadEvent::Finished => {
+                    let _ = p_load.send_event(UserEvent::TabUrl(tab, url));
+                }
             }
         })
         .with_document_title_changed_handler(move |title| {
