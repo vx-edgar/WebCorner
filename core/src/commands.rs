@@ -122,7 +122,8 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "home_url": p.home_url,
                 "shields": p.shields,
                 "notifications": p.notifications,
-                "favicon": host.map(|h| format!("https://{h}/favicon.ico")),
+                // The pad shows its last opened tab's site, falling back to its home site.
+                "favicon": p.selected_tab.and_then(|id| p.tabs.iter().find(|t| t.id == id)).and_then(|t| icon(&t.url)).or_else(|| host.map(|h| format!("https://{h}/favicon.ico"))),
                 "tabs": p.tabs.iter().map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "attention": t.attention, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
                 "comms": p.comms,
                 "panes": p.panes(),
@@ -216,6 +217,11 @@ mod tests {
         assert_eq!(v["pads"][0]["favicon"], "https://x.com/favicon.ico");
         assert_eq!(v["pads"][0]["tabs"][0]["url"], "https://x.com/");
         assert_eq!(v["stay"], false);
+        let t = s.pads[0].tabs[0].id;
+        s.pads[0].tabs[0].url = "https://news.example.org/a".into();
+        s.pads[0].selected_tab = Some(t);
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, Material::Auto)).unwrap();
+        assert_eq!(v["pads"][0]["favicon"], "https://news.example.org/favicon.ico", "pad icon follows its last opened tab");
         assert_eq!(v["edge"], "right");
     }
 }
