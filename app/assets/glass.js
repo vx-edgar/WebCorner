@@ -19,6 +19,8 @@
       "--colorNeutralBackground4", "--colorNeutralBackgroundCanvas", "--colorSubtleBackground"]],
   ];
   const app = byApp.find(([re]) => re.test(host));
+  // Other sites added to Comms (Facebook...) stay as they are: guessing their colors made text unreadable.
+  if (!app) return;
   // One WebPad look for every messenger: the same font, text, accent and bubble colors, set through
   // each app's own color variables (and Telegram's bubble element, which shares a variable with its panels).
   // shortcut: Messenger, Instagram and Teams bubbles aren't recolored (no stable variable found); check on real accounts.
