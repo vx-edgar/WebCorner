@@ -27,6 +27,10 @@ pub enum UserEvent {
     NewTab(PadId, String),
     Notify { tab: TabId, title: String, body: String },
     NotificationClicked(TabId),
+    LoadUrl(TabId, String),
+    /// macOS: content-blocker JSON built off the main thread, ready to compile.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    ContentRules(Vec<String>),
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -151,7 +155,10 @@ impl App {
             }
             Command::CloseTab { pad, tab } => s.close_tab(pad, tab),
             Command::SelectTab { pad, tab } => s.select_tab(pad, tab),
-            Command::SetShields { pad, on } => s.set_shields(pad, on),
+            Command::SetShields { pad, on } => {
+                s.set_shields(pad, on);
+                self.tabs.drop_pad(&self.session, pad); // rebuilt with or without blocking
+            }
             Command::SetNotifications { pad, on } => {
                 s.set_notifications(pad, on);
                 self.tabs.drop_pad(&self.session, pad); // rebuilt with the new notify script
@@ -219,6 +226,12 @@ impl App {
                     self.mark_dirty();
                 }
             }
+            UserEvent::LoadUrl(tab, url) => {
+                if let Some(v) = self.tabs.get(tab) {
+                    let _ = v.load_url(&url);
+                }
+            }
+            UserEvent::ContentRules(chunks) => platform::compile_rules(chunks),
             UserEvent::TabUrl(tab, url) => {
                 self.session.set_tab_url(tab, &url);
                 self.refresh_ui();
@@ -340,6 +353,7 @@ fn main() -> wry::Result<()> {
         .build_as_child(&window)?;
 
     notify::init();
+    platform::start_shields(&proxy);
     if std::env::args().any(|a| a == "--test-notify") {
         let r = notify_rust::Notification::new()
             .appname("Drift")

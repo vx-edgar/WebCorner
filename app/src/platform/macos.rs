@@ -1,7 +1,15 @@
 use crate::UserEvent;
-use tao::event_loop::{EventLoop, EventLoopWindowTarget};
+use block2::RcBlock;
+use drift_core::shields::{content_blocking_json, https_upgrade_rules_json, EASYLIST, EASYPRIVACY, LISTS_VERSION};
+use objc2::rc::{Retained, Weak};
+use objc2::MainThreadMarker;
+use objc2_foundation::{NSArray, NSError, NSString};
+use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
+use std::cell::RefCell;
+use tao::event_loop::{EventLoop, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, EventLoopWindowTargetExtMacOS};
 use tao::window::WindowBuilder;
+use wry::WebViewExtMacOS;
 
 /// No Dock icon, no menu bar takeover.
 pub fn configure_event_loop(el: &mut EventLoop<UserEvent>) {
@@ -17,4 +25,101 @@ pub fn give_back_focus(target: &EventLoopWindowTarget<UserEvent>, had_focus: boo
     if had_focus {
         target.hide_application();
     }
+}
+
+thread_local! {
+    /// Compiled rule lists, as they become ready.
+    static RULES: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
+    /// Content controllers of shields-on views, to receive lists that finish compiling later.
+    static CONTROLLERS: RefCell<Vec<Weak<WKUserContentController>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn prefix() -> String {
+    format!("drift-{LISTS_VERSION}-")
+}
+
+fn store() -> Option<Retained<WKContentRuleListStore>> {
+    unsafe { WKContentRuleListStore::defaultStore(MainThreadMarker::new()?) }
+}
+
+/// Called on the main thread with each finished list.
+fn ready(list: *mut WKContentRuleList, err: *mut NSError) {
+    let Some(list) = (unsafe { Retained::retain(list) }) else {
+        if let Some(e) = unsafe { err.as_ref() } {
+            eprintln!("drift: content rules failed: {}", e.localizedDescription());
+        }
+        return;
+    };
+    CONTROLLERS.with(|cs| {
+        cs.borrow_mut().retain(|w| match w.load() {
+            Some(c) => {
+                unsafe { c.addContentRuleList(&list) };
+                true
+            }
+            None => false,
+        })
+    });
+    RULES.with(|r| r.borrow_mut().push(list));
+}
+
+fn compile(id: &str, json: &str) {
+    let Some(store) = store() else { return };
+    let block = RcBlock::new(ready);
+    unsafe {
+        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+            Some(&NSString::from_str(id)),
+            Some(&NSString::from_str(json)),
+            Some(&block),
+        )
+    };
+}
+
+/// Loads this list version's compiled rules from WebKit's cache, or builds them once (in the background).
+pub fn start_shields(proxy: &EventLoopProxy<UserEvent>) {
+    let Some(st) = store() else { return };
+    let proxy = proxy.clone();
+    let block = RcBlock::new(move |ids: *mut NSArray<NSString>| {
+        let p = prefix();
+        let mut ids: Vec<String> = unsafe { ids.as_ref() }
+            .map(|a| a.iter().map(|s| s.to_string()).filter(|s| s.starts_with(&p)).collect())
+            .unwrap_or_default();
+        ids.sort();
+        if ids.is_empty() {
+            let proxy = proxy.clone();
+            std::thread::spawn(move || {
+                let mut chunks = content_blocking_json(&[EASYLIST, EASYPRIVACY]);
+                chunks.push(https_upgrade_rules_json());
+                let _ = proxy.send_event(UserEvent::ContentRules(chunks));
+            });
+            return;
+        }
+        let Some(store) = store() else { return };
+        for id in ids {
+            let b = RcBlock::new(ready);
+            unsafe { store.lookUpContentRuleListForIdentifier_completionHandler(Some(&NSString::from_str(&id)), Some(&b)) };
+        }
+    });
+    unsafe { st.getAvailableContentRuleListIdentifiers(Some(&block)) };
+}
+
+/// Compiles freshly built rule JSON (first launch per list version).
+pub fn compile_rules(chunks: Vec<String>) {
+    let p = prefix();
+    for (n, json) in chunks.iter().enumerate() {
+        compile(&format!("{p}{n:02}"), json);
+    }
+}
+
+/// Shields on: the ad/tracker and https-upgrade rule lists. WebKit already blocks third-party cookies.
+pub fn attach_shields(view: &wry::WebView, on: bool) {
+    if !on {
+        return;
+    }
+    let c = view.manager();
+    RULES.with(|r| {
+        for list in r.borrow().iter() {
+            unsafe { c.addContentRuleList(list) };
+        }
+    });
+    CONTROLLERS.with(|cs| cs.borrow_mut().push(Weak::from_retained(&c)));
 }

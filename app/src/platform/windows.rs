@@ -1,7 +1,17 @@
 use crate::UserEvent;
-use tao::event_loop::{EventLoop, EventLoopWindowTarget};
+use drift_core::shields::Shields;
+use std::rc::Rc;
+use tao::event_loop::{EventLoop, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::WindowBuilderExtWindows;
 use tao::window::WindowBuilder;
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
+use windows::core::{Interface, PWSTR, w};
+use wry::WebViewExtWindows;
+
+/// wry's defaults plus blocking third-party cookies.
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --test-third-party-cookie-phaseout";
 
 pub fn configure_event_loop(_el: &mut EventLoop<UserEvent>) {}
 
@@ -11,3 +21,77 @@ pub fn window_builder(b: WindowBuilder) -> WindowBuilder {
 
 /// Hiding the window already moves focus to the next window on Windows.
 pub fn give_back_focus(_target: &EventLoopWindowTarget<UserEvent>, _had_focus: bool) {}
+
+pub fn start_shields(_proxy: &EventLoopProxy<UserEvent>) {}
+
+pub fn compile_rules(_chunks: Vec<String>) {}
+
+thread_local! {
+    static SHIELDS: Rc<Shields> = Rc::new(Shields::bundled());
+}
+
+fn request_type(c: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> &'static str {
+    match c {
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "document",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => "media",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => "font",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => "xmlhttprequest",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => "websocket",
+        _ => "other",
+    }
+}
+
+/// Strict tracking prevention always; ad/tracker blocking when shields are on.
+pub fn attach_shields(view: &wry::WebView, on: bool) {
+    let wv = view.webview();
+    let env = view.environment();
+    unsafe {
+        if let Ok(p3) = wv.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile3>()) {
+            let _ = p3.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT);
+        }
+        if !on {
+            return;
+        }
+        let filtered = match wv.cast::<ICoreWebView2_22>() {
+            // Covers iframes and workers too.
+            Ok(w22) => w22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                w!("*"),
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            ),
+            Err(_) => wv.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
+        };
+        if let Err(e) = filtered {
+            eprintln!("drift: request filter failed: {e}");
+            return;
+        }
+        let shields = SHIELDS.with(Rc::clone);
+        let handler = WebResourceRequestedEventHandler::create(Box::new(move |sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            args.Request()?.Uri(&mut uri)?;
+            let uri = take_pwstr(uri);
+            let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+            args.ResourceContext(&mut ctx)?;
+            let source = sender
+                .and_then(|s| {
+                    let mut p = PWSTR::null();
+                    s.Source(&mut p).ok()?;
+                    Some(take_pwstr(p))
+                })
+                .unwrap_or_default();
+            if shields.should_block(&uri, &source, request_type(ctx)) {
+                let resp = env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
+                args.SetResponse(&resp)?;
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(e) = wv.add_WebResourceRequested(&handler, &mut token) {
+            eprintln!("drift: request blocking failed: {e}");
+        }
+    }
+}

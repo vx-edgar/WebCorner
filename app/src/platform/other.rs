@@ -1,12 +1,12 @@
 use crate::UserEvent;
-use tao::event_loop::{EventLoop, EventLoopWindowTarget};
+use tao::event_loop::{EventLoop, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::WindowBuilder;
 
 pub fn configure_event_loop(_el: &mut EventLoop<UserEvent>) {}
-
 pub fn window_builder(b: WindowBuilder) -> WindowBuilder {
     b
 }
-
-/// Hiding the window already moves focus to the next window elsewhere.
 pub fn give_back_focus(_target: &EventLoopWindowTarget<UserEvent>, _had_focus: bool) {}
+pub fn start_shields(_proxy: &EventLoopProxy<UserEvent>) {}
+pub fn compile_rules(_chunks: Vec<String>) {}
+pub fn attach_shields(_view: &wry::WebView, _on: bool) {}

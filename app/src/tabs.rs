@@ -40,7 +40,13 @@ impl PadContexts {
         {
             let dir = self.dir.join(pad.to_string());
             let ctx = self.contexts.entry(pad).or_insert_with(|| wry::WebContext::new(Some(dir)));
-            WebViewBuilder::new_with_web_context(ctx)
+            let b = WebViewBuilder::new_with_web_context(ctx);
+            #[cfg(windows)]
+            let b = {
+                use wry::WebViewBuilderExtWindows;
+                b.with_additional_browser_args(crate::platform::BROWSER_ARGS)
+            };
+            b
         }
     }
 
@@ -88,6 +94,10 @@ fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
 impl Tabs {
     pub fn new() -> Self {
         Tabs { views: HashMap::new() }
+    }
+
+    pub fn get(&self, tab: TabId) -> Option<&WebView> {
+        self.views.get(&tab)
     }
 
     pub fn active<'a>(&'a self, s: &Session) -> Option<&'a WebView> {
@@ -154,8 +164,26 @@ fn build_view(
 ) -> wry::Result<WebView> {
     let (p_ipc, p_load, p_title, p_new) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
     let notify_js = include_str!("../assets/notify.js").replace("__driftNotify__", if pad.notifications { "true" } else { "false" });
+    let shields = pad.shields;
     let pad = pad.id;
-    builder
+    let mut builder = builder;
+    if shields {
+        builder = builder.with_initialization_script(include_str!("../assets/fingerprint.js"));
+        // macOS upgrades every load with a WebKit rule list instead (this handler also sees iframes there).
+        #[cfg(not(target_os = "macos"))]
+        {
+            let p_nav = proxy.clone();
+            builder = builder.with_navigation_handler(move |url| match drift_core::shields::https_upgrade(&url) {
+                // shortcut: no fallback to http if https fails; user turns shields off for that pad.
+                Some(u) => {
+                    let _ = p_nav.send_event(UserEvent::LoadUrl(tab, u));
+                    false
+                }
+                None => true,
+            });
+        }
+    }
+    let view = builder
         .with_url(url)
         .with_bounds(bounds(content))
         .with_visible(visible)
@@ -194,5 +222,7 @@ fn build_view(
             }
             None => false,
         })
-        .build_as_child(window)
+        .build_as_child(window)?;
+    crate::platform::attach_shields(&view, shields);
+    Ok(view)
 }

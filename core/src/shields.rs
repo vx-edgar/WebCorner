@@ -63,6 +63,20 @@ pub fn https_upgrade(url: &str) -> Option<String> {
     Some(u.to_string())
 }
 
+/// The same upgrade as `https_upgrade`, as WebKit content rules (macOS applies it to every load).
+pub fn https_upgrade_rules_json() -> String {
+    let ignore = [
+        r"^http://localhost[:/]",
+        r"^http://[^/:]*\.localhost[:/]",
+        r"^http://[^/:]*\.local[:/]",
+        r"^http://[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+[:/]",
+        r"^http://\[",
+    ];
+    let mut rules = vec![serde_json::json!({"trigger": {"url-filter": "^http://"}, "action": {"type": "make-https"}})];
+    rules.extend(ignore.iter().map(|f| serde_json::json!({"trigger": {"url-filter": f}, "action": {"type": "ignore-previous-rules"}})));
+    serde_json::Value::Array(rules).to_string()
+}
+
 const CHUNK: usize = 50_000;
 
 /// WebKit content-blocker JSON for the lists, split into arrays of at most 50 000 rules.
@@ -112,6 +126,29 @@ mod tests {
         assert_eq!(https_upgrade("http://printer.local/"), None);
         assert_eq!(https_upgrade("http://example.com:8080/"), Some("https://example.com:8080/".into()));
         assert_eq!(https_upgrade("garbage"), None);
+    }
+    /// Applies the WebKit rules the way WebKit does: later ignore-previous-rules undoes earlier matches.
+    fn webkit_upgrades(url: &str) -> bool {
+        let rules: Vec<serde_json::Value> = serde_json::from_str(&https_upgrade_rules_json()).unwrap();
+        let mut upgrade = false;
+        for r in rules {
+            let re = regex::Regex::new(r["trigger"]["url-filter"].as_str().unwrap()).unwrap();
+            if re.is_match(url) {
+                match r["action"]["type"].as_str().unwrap() {
+                    "make-https" => upgrade = true,
+                    "ignore-previous-rules" => upgrade = false,
+                    other => panic!("unexpected action {other}"),
+                }
+            }
+        }
+        upgrade
+    }
+    #[test] fn webkit_https_rules_agree_with_https_upgrade() {
+        for url in ["http://example.com/a?b=1", "https://example.com/", "http://localhost:3000/", "http://localhost/",
+                    "http://192.168.1.1/", "http://10.0.0.2:8080/x", "http://[::1]:8080/", "http://printer.local/",
+                    "http://example.com:8080/", "http://localhost.example.com/", "http://app.localhost/"] {
+            assert_eq!(webkit_upgrades(url), https_upgrade(url).is_some(), "{url}");
+        }
     }
     #[test] fn content_blocking_json_is_valid_and_chunked() {
         let chunks = content_blocking_json(&[LIST]);

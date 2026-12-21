@@ -12,3 +12,4 @@ adblock = { version = "0.13", features = ["content-blocking"] }
 
 [dev-dependencies]
 tempfile = "3"
+regex = "1"
