@@ -198,11 +198,11 @@ fn zoom_message(body: &str) -> Option<i32> {
 }
 
 /// `{"notify":{"title":..,"body":..}}` from notify.js.
-fn notify_message(body: &str) -> Option<(String, String)> {
+fn notify_message(body: &str) -> Option<(u64, String, String)> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let n = v.get("notify")?;
     let s = |k| n.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    Some((s("title"), s("body")))
+    Some((n.get("id").and_then(|x| x.as_u64()).unwrap_or(0), s("title"), s("body")))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -261,8 +261,8 @@ fn build_view(
                 let _ = p_ipc.send_event(UserEvent::PageEditing(b));
             } else if let Some(dir) = zoom_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::Zoom(tab, dir));
-            } else if let Some((title, body)) = notify_message(req.body()) {
-                let _ = p_ipc.send_event(UserEvent::Notify { tab, title, body });
+            } else if let Some((id, title, body)) = notify_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::Notify { tab, id, title, body });
             }
         })
         .with_on_page_load_handler(move |ev, url| {

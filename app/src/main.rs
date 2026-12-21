@@ -28,8 +28,9 @@ pub enum UserEvent {
     TabUrl(TabId, String),
     TabTitle(TabId, String),
     NewTab(PadId, String),
-    Notify { tab: TabId, title: String, body: String },
-    NotificationClicked(TabId),
+    /// `id` is the page's own number for the notification, to hand its click back to the page.
+    Notify { tab: TabId, id: u64, title: String, body: String },
+    NotificationClicked(TabId, u64),
     LoadUrl(TabId, String),
     /// A page started a download; WebPad's own downloader takes it. `name` is the file name to suggest.
     DownloadStart { tab: TabId, url: String, name: String },
@@ -571,14 +572,14 @@ impl App {
                 }
             }
             UserEvent::PageEditing(b) => self.editing = b,
-            UserEvent::Notify { tab, title, body } => {
+            UserEvent::Notify { tab, id, title, body } => {
                 let Some(pad) = self.session.pad_of_tab(tab).and_then(|p| self.session.pads.iter().find(|x| x.id == p)) else { return };
                 let in_view = self.session.active_tab().map(|(_, t)| t) == Some(tab) && matches!(self.reveal.phase, Phase::Shown);
                 if pad.notifications && !in_view {
-                    notify::show(tab, &pad.name, &title, &body, self.proxy.clone());
+                    notify::show(tab, id, &pad.name, &title, &body, self.proxy.clone());
                 }
             }
-            UserEvent::NotificationClicked(tab) => {
+            UserEvent::NotificationClicked(tab, id) => {
                 if let Some(pad) = self.session.pad_of_tab(tab) {
                     self.session.select_pad(pad);
                     self.session.select_tab(pad, tab);
@@ -587,6 +588,9 @@ impl App {
                     self.sync_tabs();
                     self.refresh_ui();
                     self.mark_dirty();
+                    if let Some(v) = self.tabs.get(tab) {
+                        let _ = v.evaluate_script(&format!("window.__webpadNotifyClick && window.__webpadNotifyClick({id})"));
+                    }
                 }
             }
             UserEvent::LoadUrl(tab, url) => {
@@ -861,7 +865,7 @@ fn main() -> wry::Result<()> {
     }
     platform::start_shields(&proxy);
     if std::env::args().any(|a| a == "--test-notify") {
-        notify::show(uuid::Uuid::nil(), "WebPad", "WebPad", "Notifications work.", proxy.clone());
+        notify::show(uuid::Uuid::nil(), 0, "WebPad", "WebPad", "Notifications work.", proxy.clone());
     }
 
     let proxy_dl = proxy.clone();

@@ -8,7 +8,7 @@ fn clip(s: &str, n: usize) -> String {
 }
 
 /// Shows the notification on a worker thread (the backends block while waiting for a click).
-pub fn show(tab: TabId, pad_name: &str, title: &str, body: &str, proxy: EventLoopProxy<UserEvent>) {
+pub fn show(tab: TabId, id: u64, pad_name: &str, title: &str, body: &str, proxy: EventLoopProxy<UserEvent>) {
     let summary = if title.is_empty() { pad_name.to_string() } else { clip(title, 120) };
     let body = format!("{pad_name}: {}", clip(body, 300));
     std::thread::spawn(move || {
@@ -16,7 +16,7 @@ pub fn show(tab: TabId, pad_name: &str, title: &str, body: &str, proxy: EventLoo
         match shown {
             Ok(handle) => handle.wait_for_action(|action| {
                 if action != "__closed" {
-                    let _ = proxy.send_event(UserEvent::NotificationClicked(tab));
+                    let _ = proxy.send_event(UserEvent::NotificationClicked(tab, id));
                 }
             }),
             Err(e) => eprintln!("webpad: notification failed: {e}"),
