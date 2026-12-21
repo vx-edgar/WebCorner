@@ -14,7 +14,8 @@ pub fn apply(window: &Window, m: Material) -> Material {
         use window_vibrancy::{apply_acrylic, apply_mica, clear_acrylic, clear_mica};
         let _ = clear_mica(window);
         let _ = clear_acrylic(window);
-        let acrylic = || apply_acrylic(window, Some((18, 18, 20, 160))).map(|_| Material::Acrylic);
+        // Edgar picked about 45% solid overall (2026-12-21): this tint plus the chrome's own see-through background.
+        let acrylic = || apply_acrylic(window, Some((18, 18, 20, 60))).map(|_| Material::Acrylic);
         match m {
             Material::Plain => Material::Plain,
             Material::Acrylic => acrylic().unwrap_or(Material::Plain),

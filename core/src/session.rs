@@ -99,6 +99,8 @@ pub struct Settings {
     pub download_dir: Option<std::path::PathBuf>,
     /// Whole-panel opacity in percent, 30..=100.
     pub opacity: u8,
+    /// How see-through the glass is: 0 = A (most solid) .. 3 = D (clearest). Edgar picked C.
+    pub glass: u8,
     pub material: Material,
     pub theme: Theme,
     pub colors: Colors,
@@ -108,7 +110,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None }
     }
 }
 

@@ -38,9 +38,9 @@
   ].find(([re]) => re.test(host));
   const skinVars = skin ? Object.entries(skin[1]).map(([k, v]) => `${k}: ${v} !important;`).join(" ") : "";
   const css = `
-    :root { --webpad-glass: rgba(255, 255, 255, 0.42); --wp-in: #ffffff; --wp-out: #d7f0eb; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #2f8f80;
+    :root { --webpad-glass: rgba(255, 255, 255, 0.1); --wp-in: #ffffff; --wp-out: #d7f0eb; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #2f8f80;
       --wp-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.45); --wp-in: #2a2d33; --wp-out: #1f5f56; --wp-text: #e9eaee; --wp-dim: #9aa0aa; --wp-accent: #6fb3a8; } }
+    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.08); --wp-in: #2a2d33; --wp-out: #1f5f56; --wp-text: #e9eaee; --wp-dim: #9aa0aa; --wp-accent: #6fb3a8; } }
     body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
     ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }

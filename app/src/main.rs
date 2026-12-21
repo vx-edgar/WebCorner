@@ -613,6 +613,7 @@ impl App {
                 s.settings.opacity = percent.clamp(30, 100);
                 platform::set_opacity(&self.window, s.settings.opacity as f64 / 100.0);
             }
+            Command::SetGlass { level } => s.settings.glass = level.min(3),
             Command::SetOpenAtLogin { on } => {
                 s.settings.open_at_login = on;
                 platform::set_open_at_login(on);
