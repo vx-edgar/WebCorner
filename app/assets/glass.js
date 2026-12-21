@@ -19,9 +19,28 @@
       "--colorNeutralBackground4", "--colorNeutralBackgroundCanvas", "--colorSubtleBackground"]],
   ];
   const app = byApp.find(([re]) => re.test(host));
+  // One WebPad look for every messenger: the same font, text, accent and bubble colors, set through
+  // each app's own color variables (and Telegram's bubble element, which shares a variable with its panels).
+  // shortcut: Messenger, Instagram and Teams bubbles aren't recolored (no stable variable found); check on real accounts.
+  const skin = [
+    [/whatsapp\.com$/, { "--incoming-background": "var(--wp-in)", "--outgoing-background": "var(--wp-out)", "--message-primary": "var(--wp-text)",
+      "--primary": "var(--wp-text)", "--primary-strong": "var(--wp-text)", "--teal": "var(--wp-accent)", "--primary-title": "var(--wp-text)" },
+      `.message-in .copyable-text, .message-out .copyable-text { font-family: var(--wp-font) !important; }`],
+    [/telegram\.org$/, { "--color-text": "var(--wp-text)", "--color-primary": "var(--wp-accent)", "--color-background-own": "var(--wp-out)",
+      "--color-background-own-selected": "var(--wp-out)", "--color-accent-own": "var(--wp-text)", "--color-message-meta-own": "var(--wp-dim)" },
+      `.Message .message-content { --background-color: var(--wp-in) !important; } .Message.own .message-content { --background-color: var(--wp-out) !important; }`],
+    [/messenger\.com$/, { "--primary-text": "var(--wp-text)", "--secondary-text": "var(--wp-dim)", "--accent": "var(--wp-accent)", "--primary-button-background": "var(--wp-accent)" }, ""],
+    [/instagram\.com$/, { "--ig-primary-text": "var(--wp-text)", "--ig-secondary-text": "var(--wp-dim)", "--ig-primary-button": "var(--wp-accent)" }, ""],
+    [/teams\.(microsoft|live)\.com$/, { "--colorNeutralForeground1": "var(--wp-text)", "--colorNeutralForeground2": "var(--wp-dim)",
+      "--colorBrandBackground": "var(--wp-accent)", "--colorBrandForeground1": "var(--wp-accent)", "--colorBrandBackground2": "var(--wp-out)" }, ""],
+  ].find(([re]) => re.test(host));
+  const skinVars = skin ? Object.entries(skin[1]).map(([k, v]) => `${k}: ${v} !important;`).join(" ") : "";
   const css = `
-    :root { --webpad-glass: rgba(255, 255, 255, 0.42); }
-    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.45); } }
+    :root { --webpad-glass: rgba(255, 255, 255, 0.42); --wp-in: #ffffff; --wp-out: #d7f0eb; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #2f8f80;
+      --wp-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.45); --wp-in: #2a2d33; --wp-out: #1f5f56; --wp-text: #e9eaee; --wp-dim: #9aa0aa; --wp-accent: #6fb3a8; } }
+    body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
+    ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
     ${app ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
   const put = () => {
