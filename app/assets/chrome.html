@@ -53,6 +53,19 @@
   .dic img { width:70%; height:70%; }
   #home { flex:none; margin-bottom:6px; } #home svg { width:20px; height:20px; fill:none; stroke:var(--fg); stroke-width:1.8; stroke-linejoin:round; }
   .hhead { padding:16px 14px 6px; } .htitle { font-size:18px; font-weight:600; }
+  .hcol { max-width:440px; margin:0 auto; padding:16px 14px; display:flex; flex-direction:column; gap:10px; }
+  .hcard { background:var(--card); border-radius:14px; padding:14px; }
+  .hcard .lbl { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+  .hneeds { padding:18px; background:linear-gradient(150deg, color-mix(in srgb, var(--acc) 30%, transparent), var(--card)); }
+  .hn { display:flex; align-items:center; gap:12px; margin-top:12px; cursor:pointer; } .hn .badge { position:static; }
+  .hnt { flex:1; min-width:0; font-size:15px; } .hnt > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hnt .dsub { font-size:12px; }
+  .hsplit { display:flex; align-items:center; justify-content:space-between; gap:8px; } .hacc { color:var(--acc); }
+  .spark { display:block; width:100%; height:44px; margin-top:8px; } .spark polyline { fill:none; stroke:#e0a96d; stroke-width:2; vector-effect:non-scaling-stroke; }
+  .hdl { margin-top:10px; font-size:12px; } .hdlname span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hdl .bar { height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-top:5px; } .hdl .bar i { display:block; height:100%; background:var(--acc); }
+  .hall { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin-top:6px; }
+  .hp { display:flex; align-items:center; gap:10px; padding:10px 12px; cursor:pointer; } .hp:hover { background:var(--card2); }
+  .hpn { flex:1; } .hp .badge { position:static; }
   .hgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; padding:6px 12px; align-items:start; }
   .hpad { background:var(--hpad); border-radius:10px; padding:10px; }
   .hph { display:flex; align-items:center; gap:8px; padding:0 0 6px; color:var(--hph); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; cursor:pointer; }
@@ -528,31 +541,63 @@
   $("home").onclick = () => send({ cmd: "home" });
   // Home dashboard: one box per pad with its tabs; a number for unread messages, a dot for a
   // notification not looked at yet. Titles come from pages: textContent only.
-  function renderHome() {
-    const total = S.pads.reduce((n, p) => n + p.tabs.length, 0);
-    const head = el("div", "hhead"); head.append(el("div", "htitle", "Home"), el("div", "dsub", `${total} tab${total === 1 ? "" : "s"} in ${S.pads.length} pad${S.pads.length === 1 ? "" : "s"}`));
-    const grid = el("div", "hgrid");
-    for (const p of S.pads) {
-      const box = el("div", "hpad");
-      const ph = el("div", "hph");
-      const pi = el("div", "dic"); pi.style.width = pi.style.height = "18px"; pi.textContent = (p.name || "?").charAt(0);
-      ph.append(pi, el("span", "", p.name));
-      ph.onclick = () => send({ cmd: "select_pad", pad: p.id });
-      box.append(ph);
-      for (const t of p.tabs) {
-        const r = el("div", "hrow");
-        r.title = t.title || t.url;
-        r.append(appIcon(t, 18), el("span", "hname", appName(t)));
-        if (t.unread) r.append(el("span", "badge", t.unread > 99 ? "99+" : t.unread));
-        else if (t.attention) r.append(el("span", "hdot"));
-        r.onclick = () => { send({ cmd: "select_pad", pad: p.id }); send({ cmd: "select_tab", pad: p.id, tab: t.id }); };
-        box.append(r);
-      }
-      if (!p.tabs.length) box.append(el("div", "dsub", "No tabs"));
-      grid.append(box);
-    }
-    $("empty").replaceChildren(head, grid);
+  // Home: what needs you (with the last notification), download speed, downloads, then every pad.
+  const NOTES = {}, SPEEDS = [];
+  window.noteSeen = (tab, title, body) => { NOTES[tab] = { title, body }; if (S.home) renderHome(); };
+  function sparkline(vals) {
+    const w = 400, h = 44, max = Math.max(1, ...vals);
+    const pts = vals.map((v, i) => `${(i * w / Math.max(1, vals.length - 1)).toFixed(1)},${(h - 3 - v / max * (h - 6)).toFixed(1)}`).join(" ");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("class", "spark");
+    svg.innerHTML = `<polyline points="${pts}"/>`;
+    return svg;
   }
+  function renderHome() {
+    const col = el("div", "hcol");
+    const go = (p, t) => () => { send({ cmd: "select_pad", pad: p.id }); if (t) send({ cmd: "select_tab", pad: p.id, tab: t.id }); };
+    const needs = S.pads.flatMap(p => p.tabs.filter(t => t.unread || t.attention).map(t => [p, t]));
+    const hero = el("div", "hcard hneeds");
+    hero.append(el("div", "lbl", needs.length ? "Needs you" : "All caught up"));
+    for (const [p, t] of needs.slice(0, 5)) {
+      const r = el("div", "hn"); r.onclick = go(p, t);
+      const n = NOTES[t.id], txt = el("div", "hnt");
+      txt.append(el("b", "", n ? n.title : appName(t)), el("div", "dsub", n ? n.body : p.name));
+      r.append(appIcon(t, 38), txt, t.unread ? el("span", "badge", t.unread > 99 ? "99+" : t.unread) : el("span", "hdot"));
+      hero.append(r);
+    }
+    col.append(hero);
+    const running = DL.filter(d => d.status === "running");
+    if (running.length) {
+      const sp = el("div", "hcard");
+      const top = el("div", "hsplit"); top.append(el("div", "lbl", "Download speed"), el("b", "hacc", size(running.reduce((n, d) => n + (d.speed || 0), 0)) + "/s"));
+      sp.append(top, sparkline(SPEEDS));
+      col.append(sp);
+    }
+    const live = DL.filter(d => d.status !== "done").slice(0, 4);
+    if (live.length) {
+      const dl = el("div", "hcard");
+      const top = el("div", "hsplit"); top.append(el("div", "lbl", "Downloads"), el("span", "dsub", `${live.length} active`));
+      dl.append(top);
+      for (const d of live) {
+        const pct = d.total ? Math.min(100, 100 * d.received / d.total) : 0;
+        const bar = el("div", "bar"); bar.innerHTML = "<i></i>"; bar.firstChild.style.width = pct + "%";
+        const row = el("div", "hdl"); row.append(el("div", "hsplit hdlname", ""), bar);
+        row.firstChild.append(el("span", "", d.name), el("span", "dsub", d.status === "paused" ? "Paused" : Math.round(pct) + "%"));
+        dl.append(row);
+      }
+      col.append(dl);
+    }
+    col.append(el("div", "lbl hall", "All pads"));
+    for (const p of S.pads) {
+      const r = el("div", "hcard hp"); r.onclick = go(p);
+      const ic = el("div", "dic"); ic.style.width = ic.style.height = "28px"; ic.textContent = p.comms ? "💬" : (p.name || "?").charAt(0).toUpperCase();
+      r.append(ic, el("b", "hpn", p.name), el("span", "dsub", `${p.tabs.length} tab${p.tabs.length === 1 ? "" : "s"}`));
+      if (p.unread) r.append(el("span", "badge", p.unread > 99 ? "99+" : p.unread));
+      col.append(r);
+    }
+    $("empty").replaceChildren(col);
+  }
+
   $("addacct").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "add_account", pad: p.id, url: menuTab.url }); closeMenus(); };
   $("rmacct").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "close_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   // On the tab already showing, split view pairs it with its neighbour (next tab, else the one before).
@@ -578,6 +623,9 @@
   let DL = [];
   window.renderDownloads = list => {
     DL = list;
+    SPEEDS.push(list.filter(d => d.status === "running").reduce((n, d) => n + (d.speed || 0), 0));
+    if (SPEEDS.length > 60) SPEEDS.shift();
+    if (S.home) renderHome();
     $("dl").classList.toggle("on", list.some(d => d.status === "running"));
     $("dlempty").style.display = list.length ? "none" : "block";
     $("dllist").replaceChildren(...list.map(d => {

@@ -631,6 +631,9 @@ impl App {
                     self.session.mark_attention(tab);
                     self.refresh_ui();
                 }
+                // Home's "Needs you" shows the latest notification of each tab (JSON strings: safe in script).
+                let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
+                let _ = self.chrome.evaluate_script(&format!("noteSeen(\"{tab}\", {}, {})", q(&title), q(&body)));
                 let Some(pad) = self.session.pad_of_tab(tab).and_then(|p| self.session.pads.iter().find(|x| x.id == p)) else { return };
                 if pad.notifications && !in_view {
                     notify::show(tab, id, &pad.name, &title, &body, self.proxy.clone());
