@@ -105,6 +105,7 @@
     color:var(--fg); padding:0 10px; outline:none; user-select:text; font:inherit; }
   #bar.editing #tabs { display:none; } #bar.editing #addr { display:block; }
   .tab.pinned { min-width:0; max-width:none; padding:0 9px; font-weight:600; }
+  .tab.pinned.named { flex:none; max-width:70%; font-weight:500; gap:6px; }
   .tab.hid { display:none; }
   /* Horizontal tabs: the active tab shows its whole title; the others shrink, down to their icon. */
   body:not(.vtabs) .tab:not(.pinned) { min-width:28px; }
@@ -456,7 +457,9 @@
     b.ondragend = () => { dragTab = null; };
     if (t.pinned) {
       b.classList.add("pinned");
-      label.textContent = g ? "" : ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
+      // The open pinned tab shows its name too (tabs across the top only).
+      if (t.id === p.selected_tab && !S.vertical_tabs) { label.textContent = appName(t); b.classList.add("named"); }
+      else label.textContent = g ? "" : ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
       b.append(...(fav ? [fav] : []), label);
     } else b.append(...(fav ? [fav] : []), label, x);
     if (t.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = t.unread > 99 ? "99+" : t.unread; label.after(n); }
