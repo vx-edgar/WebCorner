@@ -9,7 +9,8 @@
   const icons = row => [...row.querySelectorAll("[data-icon]")].map(e => e.getAttribute("data-icon")).join(" ");
   const readers = {
     whatsapp() {
-      const list = document.querySelector("#pane-side");
+      // Older layouts name the chat list #pane-side; newer ones only label it.
+      const list = document.querySelector('#pane-side, [aria-label="Chat list" i], [aria-label*="chat list" i]');
       if (!list) return null;
       const c = { personal: 0, groups: 0, communities: 0, archived: 0 };
       for (const row of list.querySelectorAll('[role="listitem"], [role="row"]')) {

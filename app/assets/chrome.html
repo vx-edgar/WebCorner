@@ -515,7 +515,8 @@
   function renderDashboard(p) {
     const open = t => () => send({ cmd: "select_tab", pad: p.id, tab: t.id });
     const total = p.tabs.reduce((n, t) => n + (t.unread || 0), 0);
-    const busy = p.tabs.filter(t => t.unread), calm = p.tabs.filter(t => !t.unread);
+    // A notification not looked at yet counts too, as on Home.
+    const busy = p.tabs.filter(t => t.unread || t.attention), calm = p.tabs.filter(t => !t.unread && !t.attention);
     const hero = el("div", "dhero"); hero.append(el("div", "dnum", total), el("div", "dsub", total === 1 ? "unread message" : "unread messages"));
     const out = [hero];
     if (busy.length) {
@@ -524,7 +525,7 @@
         const r = el("div", "drow"); r.onclick = open(t);
         const name = el("div", "dname"); name.append(el("div", "", appName(t)));
         const kinds = breakdown(t); if (kinds) name.append(kinds);
-        r.append(appIcon(t, 30), name, el("span", "badge", t.unread > 99 ? "99+" : t.unread), el("span", "dgo", "Open"));
+        r.append(appIcon(t, 30), name, t.unread ? el("span", "badge", t.unread > 99 ? "99+" : t.unread) : el("span", "hdot"), el("span", "dgo", "Open"));
         out.push(r);
       }
     }
