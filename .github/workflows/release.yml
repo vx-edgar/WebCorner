@@ -21,9 +21,9 @@ jobs:
       matrix:
         include:
           # Both Mac targets build on an Apple Silicon runner; Xcode cross-compiles Intel.
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: macos-latest, target: aarch64-apple-darwin, arch: aarch64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, arch: x64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, arch: x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -38,3 +38,47 @@ jobs:
         run: cargo build --release -p drift --target ${{ matrix.target }}
       - if: hashFiles('app/Cargo.toml') != ''
         run: cargo clippy -p drift --target ${{ matrix.target }} -- -D warnings
+
+      # Packaging: an ad-hoc signed .app in a .dmg on macOS, an NSIS installer on Windows.
+      - if: hashFiles('app/Cargo.toml') != ''
+        run: cargo install cargo-packager --locked --version 0.11.8
+      - name: Package (macOS)
+        if: runner.os == 'macOS' && hashFiles('app/Cargo.toml') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd app
+          cargo packager --release --target ${{ matrix.target }} --formats app
+          cd ..
+          app=$(find target/packages -maxdepth 2 -name 'Drift.app' | head -1)
+          codesign --force --deep -s - "$app"
+          codesign -dv "$app" 2>&1 | grep 'Signature=adhoc'
+          ver=$(cargo metadata --format-version 1 --no-deps | python3 -c "import json,sys; print([p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='drift'][0])")
+          mkdir -p dist dmg-root
+          cp -R "$app" dmg-root/
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname Drift -srcfolder dmg-root -ov -format UDZO "dist/Drift_${ver}_${{ matrix.arch }}.dmg"
+      - name: Package (Windows)
+        if: runner.os == 'Windows' && hashFiles('app/Cargo.toml') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd app
+          cargo packager --release --target ${{ matrix.target }} --formats nsis
+          cd ..
+          mkdir -p dist
+          ver=$(cargo metadata --format-version 1 --no-deps | python3 -c "import json,sys; print([p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='drift'][0])")
+          cp "$(find target/packages -name '*.exe' | head -1)" "dist/Drift_${ver}_x64-setup.exe"
+      - if: hashFiles('app/Cargo.toml') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-${{ matrix.target }}
+          path: dist/*
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+
+permissions:
+  contents: write
