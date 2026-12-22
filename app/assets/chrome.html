@@ -314,6 +314,7 @@
     m.style.left = (side() === "right" ? (innerWidth - strip - w) / 2 : strip + (innerWidth - strip - w) / 2) + "px";
     m.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
   };
+  window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => { send({ cmd: "set_edge", edge: b.dataset.edge }); closeMenus(); });
   const isMac = /Mac/.test(navigator.userAgent);

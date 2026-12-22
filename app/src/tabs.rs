@@ -11,6 +11,8 @@ use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebView,
 
 pub struct Tabs {
     views: HashMap<TabId, WebView>,
+    /// A menu or Settings is open in the chrome: pages stay hidden so they don't cover it.
+    menu_open: bool,
 }
 
 /// Per-pad storage. macOS: a WKWebsiteDataStore per pad id. Windows: a WebView2 user-data folder per pad.
@@ -129,7 +131,7 @@ fn file_name(url: &str, suggested: &Path) -> String {
 
 impl Tabs {
     pub fn new() -> Self {
-        Tabs { views: HashMap::new() }
+        Tabs { views: HashMap::new(), menu_open: false }
     }
 
     #[cfg(windows)]
@@ -180,7 +182,7 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy, &s.settings.colors.page_js()) {
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some() && !self.menu_open, proxy, &s.settings.colors.page_js()) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }
@@ -196,12 +198,13 @@ impl Tabs {
                 let _ = v.set_bounds(crate::units::bounds(*r));
                 crate::platform::round_view(v, r.w, r.h, radius);
             }
-            let _ = v.set_visible(at.is_some());
+            let _ = v.set_visible(at.is_some() && !self.menu_open);
         }
     }
 
     /// Hide or show the active pad's panes (a menu opens over them).
-    pub fn set_panes_visible(&self, s: &Session, on: bool) {
+    pub fn set_panes_visible(&mut self, s: &Session, on: bool) {
+        self.menu_open = !on;
         let Some(p) = s.pads.iter().find(|p| Some(p.id) == s.selected_pad) else { return };
         for t in p.panes() {
             if let Some(v) = self.views.get(&t) {

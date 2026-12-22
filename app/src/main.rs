@@ -6,6 +6,7 @@ mod material;
 mod notify;
 mod platform;
 mod tabs;
+mod tray;
 mod torrents;
 mod units;
 mod videos;
@@ -53,6 +54,8 @@ pub enum UserEvent {
     /// macOS: content-blocker JSON built off the main thread, ready to compile.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     ContentRules(Vec<String>),
+    /// A click on the tray / menu-bar icon's menu.
+    Tray(tray::TrayAction),
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -101,6 +104,8 @@ pub struct App {
     sync_last: String,
     sync_mtime: Option<std::time::SystemTime>,
     last_sync_check: Instant,
+    /// Kept alive for as long as the icon should stay in the tray.
+    tray: Option<tray::Tray>,
     /// macOS page zoom per tab, for this run only.
     zoom: std::collections::HashMap<TabId, f64>,
 }
@@ -796,6 +801,19 @@ impl App {
                 let _ = self.chrome.evaluate_script(&format!("videoFormats({json})"));
             }
             UserEvent::VideoEnded => self.refresh_downloads(),
+            UserEvent::Tray(tray::TrayAction::Quit) => {
+                self.save_now();
+                *flow = ControlFlow::Exit;
+            }
+            UserEvent::Tray(a) => {
+                let now = self.now_ms();
+                self.reveal.show_now(now);
+                self.sync_tabs();
+                self.refresh_ui();
+                if matches!(a, tray::TrayAction::Settings) {
+                    let _ = self.chrome.evaluate_script("openSettings()");
+                }
+            }
             UserEvent::OpenPdf(path) => {
                 let Some(pad) = self.session.selected_pad else { return };
                 if self.session.new_pdf_tab(pad, &path).is_some() {
@@ -1075,6 +1093,7 @@ fn main() -> wry::Result<()> {
         sync_last: String::new(),
         sync_mtime: None,
         last_sync_check: Instant::now(),
+        tray: None,
     };
     app.sync_last = drift_core::sync::fingerprint(&app.session);
     app.apply_theme();
@@ -1084,6 +1103,7 @@ fn main() -> wry::Result<()> {
 
     event_loop.run(move |event, target, flow| match event {
         Event::NewEvents(StartCause::Init) => {
+            app.tray = tray::install(&app.proxy);
             *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30));
         }
         Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
