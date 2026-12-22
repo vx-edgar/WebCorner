@@ -7,3 +7,4 @@ pub mod shields;
 pub mod download;
 pub mod fetch;
 pub mod sync;
+pub mod update;

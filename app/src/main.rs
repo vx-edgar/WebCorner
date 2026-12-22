@@ -7,6 +7,7 @@ mod notify;
 mod platform;
 mod tabs;
 mod tray;
+mod updates;
 mod torrents;
 mod units;
 mod videos;
@@ -56,6 +57,11 @@ pub enum UserEvent {
     ContentRules(Vec<String>),
     /// A click on the tray / menu-bar icon's menu.
     Tray(tray::TrayAction),
+    /// A newer WebPad: its version and installer URL.
+    UpdateFound(String, String),
+    /// The update is downloaded and its installer waits for WebPad to quit.
+    UpdateReady,
+    UpdateFailed(String),
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -106,6 +112,8 @@ pub struct App {
     last_sync_check: Instant,
     /// Kept alive for as long as the icon should stay in the tray.
     tray: Option<tray::Tray>,
+    /// The newer release found, if any: version and installer URL.
+    update: Option<(String, String)>,
     /// macOS page zoom per tab, for this run only.
     zoom: std::collections::HashMap<TabId, f64>,
 }
@@ -663,6 +671,11 @@ impl App {
                 return;
             }
             Command::StopSync => s.settings.sync_dir = None,
+            Command::InstallUpdate => {
+                if let Some((_, url)) = self.update.clone() {
+                    updates::install(data_dir().join("updates"), url, self.proxy.clone());
+                }
+            }
             Command::Quit => {
                 self.save_now();
                 *flow = ControlFlow::Exit;
@@ -801,6 +814,18 @@ impl App {
                 let _ = self.chrome.evaluate_script(&format!("videoFormats({json})"));
             }
             UserEvent::VideoEnded => self.refresh_downloads(),
+            UserEvent::UpdateFound(ver, url) => {
+                let _ = self.chrome.evaluate_script(&format!("showUpdate({})", serde_json::Value::String(ver.clone())));
+                self.update = Some((ver, url));
+            }
+            UserEvent::UpdateReady => {
+                self.save_now();
+                *flow = ControlFlow::Exit;
+            }
+            UserEvent::UpdateFailed(e) => {
+                eprintln!("webpad: update failed: {e}");
+                let _ = self.chrome.evaluate_script(&format!("updateFailed({})", serde_json::Value::String(e)));
+            }
             UserEvent::Tray(tray::TrayAction::Quit) => {
                 self.save_now();
                 *flow = ControlFlow::Exit;
@@ -1094,6 +1119,7 @@ fn main() -> wry::Result<()> {
         sync_mtime: None,
         last_sync_check: Instant::now(),
         tray: None,
+        update: None,
     };
     app.sync_last = drift_core::sync::fingerprint(&app.session);
     app.apply_theme();
@@ -1104,6 +1130,7 @@ fn main() -> wry::Result<()> {
     event_loop.run(move |event, target, flow| match event {
         Event::NewEvents(StartCause::Init) => {
             app.tray = tray::install(&app.proxy);
+            updates::watch(data_dir().join("updates"), app.proxy.clone());
             *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30));
         }
         Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {

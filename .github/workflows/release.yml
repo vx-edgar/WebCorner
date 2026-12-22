@@ -91,6 +91,23 @@ jobs:
             || gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "WebPad ${ver}" --notes "Built from ${GITHUB_SHA}." \
             || true
           gh release upload "$tag" dist/* --clobber
+      # The same files go to the public vx-edgar/webpad-downloads repo, where WebPad looks for updates
+      # (this repo is private). Needs the DOWNLOADS_TOKEN secret: a token that can write to that repo.
+      - name: Publish to downloads repo
+        if: github.ref == 'refs/heads/slidepad-plan' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "No DOWNLOADS_TOKEN secret: skipping"; exit 0; fi
+          ver=$(cargo metadata --format-version 1 --no-deps | python3 -c "import json,sys; print([p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='drift'][0])")
+          tag="v${ver}"
+          repo=vx-edgar/webpad-downloads
+          gh release view "$tag" -R "$repo" >/dev/null 2>&1 \
+            || gh release create "$tag" -R "$repo" --latest --title "WebPad ${ver}" --notes "WebPad ${ver}." \
+            || true
+          gh release upload "$tag" -R "$repo" dist/* --clobber
 
 permissions:
   contents: write

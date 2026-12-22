@@ -1,0 +1,66 @@
+//! Self-update from the public downloads repo: a check at start and every 6 hours, then on the
+//! user's click a download and a hand-over to a small script that installs it once WebPad has quit.
+use crate::UserEvent;
+use drift_core::update;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tao::event_loop::EventLoopProxy;
+
+/// Looks for a newer release on its own thread; a find comes back as `UserEvent::UpdateFound`.
+pub fn watch(dir: PathBuf, proxy: EventLoopProxy<UserEvent>) {
+    std::thread::spawn(move || loop {
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("latest.json");
+        if drift_core::fetch::get_file(update::LATEST_URL, &file).is_ok() {
+            let json = std::fs::read_to_string(&file).unwrap_or_default();
+            if let Some((ver, url)) = update::pick(&json, std::env::consts::OS, std::env::consts::ARCH, env!("CARGO_PKG_VERSION")) {
+                let _ = proxy.send_event(UserEvent::UpdateFound(ver, url));
+            }
+        }
+        std::thread::sleep(Duration::from_secs(6 * 3600));
+    });
+}
+
+/// Downloads the installer on its own thread, then starts the installing script.
+/// `UpdateReady` means WebPad should quit now so the script can replace it.
+pub fn install(dir: PathBuf, url: String, proxy: EventLoopProxy<UserEvent>) {
+    std::thread::spawn(move || {
+        let name = url.rsplit('/').next().unwrap_or("update").to_string();
+        let file = dir.join(&name);
+        let done = drift_core::fetch::get_file(&url, &file).and_then(|_| hand_over(&file));
+        let _ = proxy.send_event(match done {
+            Ok(()) => UserEvent::UpdateReady,
+            Err(e) => UserEvent::UpdateFailed(e),
+        });
+    });
+}
+
+#[cfg(windows)]
+fn hand_over(setup: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Wait for WebPad to quit, install silently over it, start the new one.
+    std::process::Command::new("cmd")
+        .raw_arg(format!("/C ping -n 3 127.0.0.1 >nul & \"{}\" /S & start \"\" \"{}\"", setup.display(), exe.display()))
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn hand_over(dmg: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // .../WebPad.app/Contents/MacOS/webpad
+    let app = exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app")).ok_or("WebPad isn't running from WebPad.app")?;
+    // Copy the new app next to the old one first, so a failed copy leaves the old app in place.
+    let script = r#"sleep 2; m=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$m" "$1" || exit 1
+rm -rf "$2.new"; if ditto "$m/WebPad.app" "$2.new"; then rm -rf "$2" && mv "$2.new" "$2"; fi
+hdiutil detach -quiet "$m"; open "$2""#;
+    std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(dmg).arg(app).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn hand_over(_: &Path) -> Result<(), String> {
+    Err("updates aren't supported on this system".into())
+}

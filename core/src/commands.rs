@@ -83,6 +83,8 @@ pub enum Command {
     Forward,
     Reload,
     Quit,
+    /// Download the newer WebPad found by the update check and install it.
+    InstallUpdate,
 }
 
 /// Chrome's page zoom levels.

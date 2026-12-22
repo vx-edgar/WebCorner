@@ -79,6 +79,8 @@
   .tab.pinned .badge, body.vtabs.tcol .tab .badge { position:absolute; top:-5px; right:-5px; }
   .icon { width:30px; height:30px; border-radius:var(--r2); display:flex; align-items:center; justify-content:center; color:var(--dim); }
   .icon:hover { background:var(--surf); color:var(--fg); }
+  #upd { display:none; color:var(--acc); } #upd.busy { animation:pulse 1s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity:.35; } }
   .icon.on { color:var(--acc); }
   #tabs { display:flex; align-items:center; align-self:stretch; gap:2px; flex:1; overflow-x:auto; min-width:0; }
   .tab { display:flex; align-items:center; gap:4px; max-width:160px; min-width:60px; height:26px; padding:0 4px 0 10px;
@@ -191,6 +193,7 @@
   <button class="icon" id="dl" title="Downloads"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
   <button class="icon" id="stay" title="Stay open"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
   <button class="icon" id="tuck" title="Tuck away"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+  <button class="icon" id="upd" title="Update WebPad"><svg viewBox="0 0 24 24"><path d="M12 19V7M7 12l5-5 5 5M5 4h14"/></svg></button>
   <button class="icon" id="gear" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></button>
 </div>
 <div id="bar">
@@ -314,6 +317,10 @@
     m.style.left = (side() === "right" ? (innerWidth - strip - w) / 2 : strip + (innerWidth - strip - w) / 2) + "px";
     m.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
   };
+  // A newer WebPad: the strip shows an update button until it's clicked.
+  window.showUpdate = v => { $("upd").style.display = "flex"; $("upd").disabled = false; $("upd").title = `Update to WebPad ${v}`; };
+  window.updateFailed = e => { $("upd").disabled = false; $("upd").classList.remove("busy"); $("upd").title = `Update failed (${e}). Click to try again.`; };
+  $("upd").onclick = () => { $("upd").disabled = true; $("upd").classList.add("busy"); $("upd").title = "Downloading the update…"; send({ cmd: "install_update" }); };
   window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => { send({ cmd: "set_edge", edge: b.dataset.edge }); closeMenus(); });
