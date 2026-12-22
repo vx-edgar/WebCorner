@@ -188,6 +188,8 @@ pub struct Session {
     pub pads: Vec<Pad>,
     pub selected_pad: Option<PadId>,
     pub settings: Settings,
+    /// Sites pinned on the Home dashboard, as URLs. Synced with the rest.
+    pub favorites: Vec<String>,
     /// The Home dashboard of every pad's tabs is showing instead of a page. Not saved.
     #[serde(skip)]
     pub home: bool,
@@ -201,7 +203,20 @@ pub struct Session {
 
 impl Default for Session {
     fn default() -> Self {
-        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), home: false, home_downloads: false, closed: Vec::new() }
+        Session { version: 1, pads: Vec::new(), selected_pad: None, settings: Settings::default(), favorites: Vec::new(), home: false, home_downloads: false, closed: Vec::new() }
+    }
+}
+
+impl Session {
+    /// Add a site to the Home favorites (typed address, made a URL); false if not a site or already there.
+    pub fn add_favorite(&mut self, input: &str) -> bool {
+        match normalize_url(input) {
+            Some(u) if !self.favorites.contains(&u) => {
+                self.favorites.push(u);
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -901,6 +916,15 @@ mod tests {
         assert_eq!(tab_order(&s, pad), ["b", "d", "c@work", "a"]);
         s.set_tab_group(pad, ids[2], Some("  ")); // blank name = no group
         assert_eq!(tab_order(&s, pad), ["b", "d", "c@work", "a"]);
+    }
+
+    #[test]
+    fn favorites_are_sites_once() {
+        let mut s = Session::default();
+        assert!(s.add_favorite("github.com"));
+        assert!(!s.add_favorite("https://github.com/"), "no duplicates");
+        assert!(!s.add_favorite("not a site"));
+        assert_eq!(s.favorites, ["https://github.com/"]);
     }
 
     #[test]

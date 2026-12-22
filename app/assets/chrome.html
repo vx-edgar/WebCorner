@@ -72,6 +72,14 @@
   .hdl { margin-top:10px; font-size:12px; } .hdlname span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .hdl .bar { height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-top:5px; } .hdl .bar i { display:block; height:100%; background:var(--acc); }
   .hall { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin-top:6px; }
+  /* Favorites: site tiles on Home; × shows on hover; the last tile adds one. */
+  .hfavs { display:grid; grid-template-columns:repeat(auto-fill, minmax(64px, 1fr)); gap:6px; margin-top:8px; }
+  .hfav { position:relative; display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 2px; border-radius:var(--r2); cursor:pointer; font-size:11px; color:var(--dim); min-width:0; }
+  .hfav:hover { background:var(--card2); color:var(--fg); }
+  .hfav span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hfav .x { position:absolute; top:1px; right:3px; display:none; background:none; border:0; color:var(--dim); cursor:pointer; font-size:13px; padding:0 3px; }
+  .hfav:hover .x { display:block; } .hfav .x:hover { color:var(--fg); }
+  .hfav input { width:100%; box-sizing:border-box; font-size:11px; }
   .hp { display:flex; align-items:center; gap:10px; padding:10px 12px; cursor:pointer; } .hp:hover { background:var(--card2); }
   .hpn { flex:1; } .hp .badge { position:static; }
   .hgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; padding:6px 12px; align-items:start; }
@@ -148,8 +156,8 @@
   /* Site icons as one-color glyphs, like the messenger icons: white in dark mode, near-black in light. */
   .padglyph { width:20px; height:20px; }
   /* One-color icons that keep their inner shape (a flat silhouette turns YouTube or Google into a blob). */
-  .tab img.fav, .pad img, .hp img { filter:grayscale(1) contrast(1.2) brightness(1.5); }
-  @media (prefers-color-scheme: light) { .tab img.fav, .pad img, .hp img { filter:grayscale(1) contrast(1.2) brightness(.8); } }
+  .tab img.fav, .pad img, .hp img, .hfav img { filter:grayscale(1) contrast(1.2) brightness(1.5); }
+  @media (prefers-color-scheme: light) { .tab img.fav, .pad img, .hp img, .hfav img { filter:grayscale(1) contrast(1.2) brightness(.8); } }
   .glyph { display:flex; align-items:center; justify-content:center; } .glyph svg { width:100%; height:100%; fill:var(--glyph); stroke:none; }
   .tab.pinned .fav.glyph { margin:0; } .dic .glyph { width:62%; height:62%; }
   #fold { display:none; align-self:flex-end; color:var(--dim); width:26px; height:22px; border-radius:var(--r2); justify-content:center; align-items:center; flex:none; }
@@ -655,6 +663,7 @@
     return svg;
   }
   function renderHome() {
+    if (document.activeElement && document.activeElement.closest(".hfav")) return; // typing a favorite: don't wipe it
     const col = el("div", "hcol");
     const go = (p, t) => () => { send({ cmd: "select_pad", pad: p.id }); if (t) send({ cmd: "select_tab", pad: p.id, tab: t.id }); };
     const needs = S.pads.flatMap(p => p.tabs.filter(t => t.unread || t.attention).map(t => [p, t]));
@@ -668,6 +677,33 @@
       hero.append(r);
     }
     col.append(hero);
+    // Favorites: open the pad already on that site, else a new pad for it.
+    const favs = el("div", "hcard"), grid = el("div", "hfavs");
+    favs.append(el("div", "lbl", "Favorites"), grid);
+    const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+    for (const u of S.favorites || []) {
+      const h = hostOf(u), t = el("div", "hfav"); t.title = u;
+      t.onclick = () => {
+        const p = S.pads.find(p => p.tabs.some(x => hostOf(x.url) === h));
+        send(p ? { cmd: "select_pad", pad: p.id } : { cmd: "add_pad", url: u });
+      };
+      const ic = el("div", "dic", h.charAt(0).toUpperCase()); ic.style.width = ic.style.height = "28px";
+      const img = el("img"); img.src = `https://${h}/favicon.ico`; img.style.width = img.style.height = "18px"; img.onload = () => ic.replaceChildren(img);
+      const x = el("button", "x", "×"); x.title = "Remove from favorites";
+      x.onclick = e => { e.stopPropagation(); send({ cmd: "remove_favorite", url: u }); };
+      t.append(ic, el("span", "", h), x); grid.append(t);
+    }
+    const add = el("div", "hfav"); add.title = "Add a favorite";
+    const plus = el("div", "dic", "+"); plus.style.width = plus.style.height = "28px";
+    add.append(plus, el("span", "", "Add"));
+    add.onclick = () => {
+      if (add.querySelector("input")) return;
+      const inp = el("input"); inp.placeholder = "site.com"; add.replaceChildren(inp); inp.focus();
+      inp.onkeydown = e => { if (e.key === "Enter" && inp.value.trim()) send({ cmd: "add_favorite", url: inp.value.trim() }); if (e.key === "Escape") inp.blur(); };
+      inp.onblur = () => setTimeout(renderHome, 150);
+    };
+    grid.append(add);
+    col.append(favs);
     const running = DL.filter(d => d.status === "running");
     if (running.length) {
       const sp = el("div", "hcard");

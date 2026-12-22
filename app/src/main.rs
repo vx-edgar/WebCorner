@@ -450,6 +450,10 @@ impl App {
             Command::AddPad { url } => {
                 s.add_pad(&url);
             }
+            Command::AddFavorite { url } => {
+                s.add_favorite(&url);
+            }
+            Command::RemoveFavorite { url } => s.favorites.retain(|f| *f != url),
             Command::RemovePad { pad } => {
                 s.remove_pad(pad);
                 self.sync_tabs(); // drops the pad's views before its data goes
