@@ -93,6 +93,13 @@
     border-radius:var(--r2); color:var(--dim); white-space:nowrap; }
   .tab.sel { background:var(--surf); color:var(--fg); }
   .tab span { overflow:hidden; text-overflow:ellipsis; flex:1; }
+  /* Tabs across: the open tab is always the same width; a name too long for it scrolls like a ticker. */
+  body:not(.vtabs) .tab.sel:not(.home) { flex:none !important; width:150px; max-width:none !important; min-width:0; box-sizing:border-box; }
+  .tab span.tick { text-overflow:clip; white-space:nowrap; }
+  .tab span.tick i { display:inline-block; font-style:normal; animation:tick var(--dur, 10s) linear infinite; }
+  .tab:hover span.tick i { animation-play-state:paused; }
+  @keyframes tick { to { transform:translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .tab span.tick i { animation:none; } .tab span.tick { text-overflow:ellipsis; } }
   .tab .x { width:18px; height:18px; border-radius:var(--r2); display:flex; align-items:center; justify-content:center; }
   .tab .x svg { width:11px; height:11px; }
   .tab .x:hover { background:var(--line); }
@@ -875,6 +882,14 @@
     const p = cur();
     $("tabs").replaceChildren(...(p && !S.home ? tabRow(p) : []));
     // The open tab gets the room the other tabs' icons don't need.
+    // The open tab's name, when longer than the tab: shown twice in a loop that scrolls by (about 30px a second).
+    document.querySelectorAll("body:not(.vtabs) .tab.sel > span:not(.badge):not(.fav)").forEach(l => {
+      if (l.scrollWidth <= l.clientWidth + 1) return;
+      const t = l.textContent, i = document.createElement("i");
+      i.textContent = t + "\u2003\u2022\u2003" + t + "\u2003\u2022\u2003";
+      l.classList.add("tick"); l.replaceChildren(i);
+      i.style.setProperty("--dur", Math.max(4, i.offsetWidth / 2 / 30) + "s");
+    });
     $("tabs").style.setProperty("--others", $("tabs").querySelectorAll(".tab:not(.sel):not(.hid)").length);
     $("tabs").querySelector(".tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
