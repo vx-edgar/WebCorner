@@ -993,7 +993,8 @@ impl App {
             self.save_now();
         }
         match phase {
-            Phase::Showing { .. } | Phase::Hiding { .. } => Duration::from_millis(16),
+            // 8 ms: a step for every frame on 120 Hz screens (ProMotion, gaming monitors); 60 Hz ones just show every other.
+            Phase::Showing { .. } | Phase::Hiding { .. } => Duration::from_millis(8),
             _ => Duration::from_millis(30),
         }
     }
