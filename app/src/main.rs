@@ -430,10 +430,12 @@ impl App {
         layout(st.edge, self.win.0, self.win.1, layout::tab_column(st), self.pill()).content
     }
 
-    /// Comms with tabs across: the tab bar is a pill at the bottom.
+    /// Tabs across, with the pill chosen for this pad (Comms and other pads each have a switch):
+    /// the tab bar floats at the bottom.
     fn pill(&self) -> bool {
         let s = &self.session;
-        !s.home && s.settings.comms_pill && layout::tab_column(&s.settings) == 0 && s.pads.iter().any(|p| p.comms && Some(p.id) == s.selected_pad)
+        let Some(p) = s.pads.iter().find(|p| Some(p.id) == s.selected_pad) else { return false };
+        !s.home && layout::tab_column(&s.settings) == 0 && if p.comms { s.settings.comms_pill } else { s.settings.pads_pill }
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
@@ -643,6 +645,7 @@ impl App {
             Command::SetTabsCollapsed { on } => s.settings.tabs_collapsed = on,
             Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
             Command::SetCommsPill { on } => s.settings.comms_pill = on,
+            Command::SetPadsPill { on } => s.settings.pads_pill = on,
             Command::SetMaterial { material } => {
                 s.settings.material = material;
                 self.material = material::apply(&self.window, material);

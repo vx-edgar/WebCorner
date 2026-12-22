@@ -30,7 +30,7 @@
   body.right #strip { right:0; } body.left #strip { left:0; }
   #bar { position:fixed; top:0; height:var(--bar); display:flex; align-items:center; gap:2px; padding:0 6px; }
   body.right #bar { left:0; right:var(--strip); } body.left #bar { left:var(--strip); right:0; }
-  /* Comms with tabs across: the bar is a floating pill at the bottom, hugging its buttons (wider while typing an address). */
+  /* Tabs across, pill chosen for this pad: the bar is a floating pill at the bottom, hugging its buttons (wider while typing an address). */
   body.pill #bar { top:auto; bottom:5px; height:36px; width:fit-content; max-width:calc(100% - var(--strip) - 16px); margin:0 auto;
     background:var(--bg2); border:1px solid var(--line); border-radius:18px; padding:0 8px; box-shadow:0 6px 20px #0006; }
   body.pill #tabs { flex:none; overflow:visible; } body.pill .tab { flex:none; } body.pill .tab.pinned.named { max-width:140px; }
@@ -244,6 +244,7 @@
   <input type="range" id="glass" min="0" max="3" step="1">
   <button id="vtabs">Vertical tabs</button>
   <button id="cpill">Comms tabs in a pill at the bottom</button>
+  <button id="ppill">Other pads' tabs in a pill at the bottom</button>
   <button id="login">Open at login</button>
   <button id="sync">Sync with my other computers…</button>
   <button id="nosync">Stop syncing</button><hr>
@@ -817,6 +818,7 @@
   $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
   $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
   $("cpill").onclick = () => { send({ cmd: "set_comms_pill", on: !S.comms_pill }); closeMenus(); };
+  $("ppill").onclick = () => { send({ cmd: "set_pads_pill", on: !S.pads_pill }); closeMenus(); };
   $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
 
   // Split view: grab the gap between two panes and drag to resize them.
@@ -859,7 +861,7 @@
   window.render = state => {
     mergeCounts(state);
     S = state;
-    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (!S.home && !S.vertical_tabs && S.comms_pill !== false && cur() && cur().comms ? " pill" : "");
+    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (!S.home && !S.vertical_tabs && cur() && (cur().comms ? S.comms_pill !== false : S.pads_pill) ? " pill" : "");
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     renderMaterials();
@@ -877,6 +879,7 @@
     $("tabs").querySelector(".tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
     $("cpill").className = S.comms_pill !== false ? "chk" : "";
+    $("ppill").className = S.pads_pill ? "chk" : "";
     $("login").className = S.open_at_login ? "chk" : "";
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";
