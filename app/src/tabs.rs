@@ -294,6 +294,7 @@ fn build_view(
         // Windows: WebView2's own Ctrl +/-/0, Ctrl+wheel and pinch zoom. macOS: zoom.js sends keys to us.
         .with_hotkeys_zoom(cfg!(windows))
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/zoom.js") } else { "" })
+        .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/no-passkeys.js") } else { "" })
         .with_initialization_script(notify_js)
         .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
         .with_ipc_handler(move |req| {
