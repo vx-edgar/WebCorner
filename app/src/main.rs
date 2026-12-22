@@ -198,7 +198,7 @@ impl App {
         let w = px(w.max(360.0)).min(self.win.0 - layout::GRIP * 2);
         let x = px(x).clamp(layout::GRIP, (self.win.0 - w - layout::GRIP).max(layout::GRIP));
         // Just under the top bar (vertical tabs), or just above the bottom tab pill.
-        let y = if self.pill() { self.win.1 - px(layout::TABBAR_H as f64 + 36.0) } else { px(layout::TABBAR_H as f64 + 2.0) };
+        let y = if self.pill() { self.win.1 - px(layout::PILL_H as f64 + 36.0) } else { px(layout::TABBAR_H as f64 + 2.0) };
         let r = Rect { x, y, w, h: px(34.0) };
         // JSON is valid JS; "</" can't end the script early once escaped.
         let js = |v: String| v.replace("</", "<\\/");
