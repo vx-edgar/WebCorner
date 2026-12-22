@@ -101,6 +101,40 @@ pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDr
     }
 }
 
+/// Script that gives `paths` to a page as an HTML drop (dragenter, dragover, drop) at (x, y).
+/// shortcut: files go inline as base64, capped at 100 MB a drop; stream them if bigger drops are needed.
+pub fn drop_js(paths: &[PathBuf], x: i32, y: i32) -> String {
+    use base64::Engine;
+    let mut total = 0;
+    let files: Vec<serde_json::Value> = paths
+        .iter()
+        .filter_map(|p| {
+            let bytes = std::fs::read(p).ok()?; // folders are skipped
+            total += bytes.len();
+            if total > 100 << 20 {
+                return None;
+            }
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            let mime = mime_guess::from_path(p).first_raw().unwrap_or("");
+            Some(serde_json::json!([name, mime, base64::engine::general_purpose::STANDARD.encode(bytes)]))
+        })
+        .collect();
+    format!(
+        r#"(() => {{
+  const dt = new DataTransfer();
+  for (const [name, type, b64] of {files}) {{
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    dt.items.add(new File([u], name, {{ type }}));
+  }}
+  const el = document.elementFromPoint({x}, {y}) || document.body;
+  for (const t of ["dragenter", "dragover", "drop"])
+    el.dispatchEvent(new DragEvent(t, {{ bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: {x}, clientY: {y} }}));
+}})()"#,
+        files = serde_json::Value::from(files)
+    )
+}
+
 thread_local! {
     /// Downloads WebPad's engine gave back, by URL, and where the web view should save them.
     static VIEW_DOWNLOADS: std::cell::RefCell<HashMap<String, PathBuf>> = Default::default();
@@ -257,6 +291,19 @@ fn build_view(
     let comms = pad.comms;
     let pad = pad.id;
     let mut builder = builder;
+    // macOS: files dropped on a page never reached it (WhatsApp, Claude). Take the drop and hand the
+    // files to the page as an HTML drop. Not on Windows: any handler there turns the page's own drops off.
+    #[cfg(target_os = "macos")]
+    {
+        let p = proxy.clone();
+        builder = builder.with_drag_drop_handler(move |e| match e {
+            wry::DragDropEvent::Drop { paths, position } if !paths.is_empty() => {
+                let _ = p.send_event(UserEvent::PageDrop(tab, paths, position));
+                true
+            }
+            _ => false,
+        });
+    }
     if shields {
         builder = builder.with_initialization_script(include_str!("../assets/fingerprint.js"));
     }
@@ -378,4 +425,19 @@ fn build_view(
     crate::platform::attach_keys(&view, proxy);
     crate::platform::full_frame_rate(&view);
     Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn drop_js_carries_files() {
+        let p = std::env::temp_dir().join("webpad-drop-test.png");
+        std::fs::write(&p, b"hi").unwrap();
+        let js = super::drop_js(&[p], 10, 20);
+        assert!(js.contains(r#"["webpad-drop-test.png","image/png","aGk="]"#), "{js}");
+        assert!(js.contains("elementFromPoint(10, 20)"));
+        if let Ok(out) = std::env::var("DROP_JS_OUT") {
+            std::fs::write(out, js).unwrap();
+        }
+    }
 }

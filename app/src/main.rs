@@ -35,6 +35,9 @@ pub enum UserEvent {
     NewTab(PadId, String),
     /// A site opened a pop-up window (sign-in): keep it above the panel.
     PopupOpened,
+    /// Files dropped on a page (macOS): tab, paths, point in the page.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    PageDrop(TabId, Vec<std::path::PathBuf>, (i32, i32)),
     /// `id` is the page's own number for the notification, to hand its click back to the page.
     Notify { tab: TabId, id: u64, title: String, body: String },
     NotificationClicked(TabId, u64),
@@ -884,6 +887,11 @@ impl App {
                 self.refresh_ui(); // not saved on its own: some pages tick their title every second
             }
             UserEvent::PopupOpened => platform::raise_popups(),
+            UserEvent::PageDrop(tab, paths, (x, y)) => {
+                if let Some(v) = self.tabs.get(tab) {
+                    let _ = v.evaluate_script(&tabs::drop_js(&paths, x, y));
+                }
+            }
             UserEvent::NewTab(_, url) if url.starts_with("magnet:") => self.add_torrent(&url),
             UserEvent::NewTab(pad, url) => {
                 self.session.new_tab(pad, &url);

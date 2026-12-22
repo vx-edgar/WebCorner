@@ -928,6 +928,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 name = "drift"
 version = "0.1.11"
 dependencies = [
+ "base64",
  "block2",
  "directories",
  "drift-core",
@@ -936,6 +937,7 @@ dependencies = [
  "librqbit-core",
  "librqbit-sha1-wrapper",
  "mac-notification-sys",
+ "mime_guess",
  "notify-rust",
  "objc2",
  "objc2-app-kit",
