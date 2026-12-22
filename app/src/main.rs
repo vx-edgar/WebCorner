@@ -33,6 +33,8 @@ pub enum UserEvent {
     /// A Comms page's unread chats by kind, as JSON of numbers.
     ChatCounts(TabId, String),
     NewTab(PadId, String),
+    /// A site opened a pop-up window (sign-in): keep it above the panel.
+    PopupOpened,
     /// `id` is the page's own number for the notification, to hand its click back to the page.
     Notify { tab: TabId, id: u64, title: String, body: String },
     NotificationClicked(TabId, u64),
@@ -881,6 +883,7 @@ impl App {
                 self.session.set_tab_title(tab, &title);
                 self.refresh_ui(); // not saved on its own: some pages tick their title every second
             }
+            UserEvent::PopupOpened => platform::raise_popups(),
             UserEvent::NewTab(_, url) if url.starts_with("magnet:") => self.add_torrent(&url),
             UserEvent::NewTab(pad, url) => {
                 self.session.new_tab(pad, &url);

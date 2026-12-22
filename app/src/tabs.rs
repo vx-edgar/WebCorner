@@ -331,6 +331,8 @@ fn build_view(
             if features.size.is_some() {
                 // shortcut: "sized window.open = popup" heuristic, upgrade if a site's sign-in opens as a tab and breaks.
                 // The engine's own popup window keeps the opener link that sign-in flows need.
+                // It is made after this returns, so it is raised when this event arrives.
+                let _ = p_new.send_event(UserEvent::PopupOpened);
                 NewWindowResponse::Allow
             } else {
                 let _ = p_new.send_event(UserEvent::NewTab(pad, url));

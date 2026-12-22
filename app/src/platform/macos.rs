@@ -29,6 +29,19 @@ pub fn hwnd(_window: &tao::window::Window) -> Option<isize> {
     None
 }
 
+/// Pop-up windows a site opens (sign-ins) get the normal window level, under the always-on-top panel:
+/// lift them above it. They are the engine's own windows, told apart by a bare WKWebView as content.
+pub fn raise_popups() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    for w in objc2_app_kit::NSApplication::sharedApplication(mtm).windows() {
+        let popup = w.contentView().is_some_and(|v| v.class().name().to_bytes() == b"WKWebView");
+        if popup && w.level() < objc2_app_kit::NSModalPanelWindowLevel {
+            w.setLevel(objc2_app_kit::NSModalPanelWindowLevel);
+            w.orderFrontRegardless();
+        }
+    }
+}
+
 /// Undo `give_back_focus`: a hidden app's windows can't be shown or focused.
 pub fn before_show(target: &EventLoopWindowTarget<UserEvent>) {
     target.show_application();

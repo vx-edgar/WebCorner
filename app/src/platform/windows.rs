@@ -33,6 +33,9 @@ pub fn hwnd(window: &tao::window::Window) -> Option<isize> {
 
 pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}
 
+/// macOS only: there a site's pop-up opens under the panel.
+pub fn raise_popups() {}
+
 /// Hiding the window already moves focus to the next window on Windows.
 pub fn give_back_focus(_target: &EventLoopWindowTarget<UserEvent>, _had_focus: bool) {}
 
