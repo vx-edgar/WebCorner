@@ -115,6 +115,9 @@ pub struct App {
     sync_last: String,
     sync_mtime: Option<std::time::SystemTime>,
     last_sync_check: Instant,
+    /// What this computer last wrote as its place (`sync::device_fingerprint`), and the other computers' places as JSON for the UI.
+    device_last: String,
+    devices_json: String,
     /// Kept alive for as long as the icon should stay in the tray.
     tray: Option<tray::Tray>,
     /// The newer release found, if any: version and installer URL.
@@ -291,8 +294,9 @@ impl App {
         let c = self.content_rect();
         let k = if cfg!(target_os = "macos") { 1.0 } else { self.window.scale_factor() };
         let js = format!(
-            "render(Object.assign({}, {{content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
+            "render(Object.assign({}, {{devices: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
             commands::ui_state_json(&self.session, self.stay, self.material),
+            self.devices_json,
             c.x as f64 / k, c.y as f64 / k, c.w as f64 / k, c.h as f64 / k
         );
         let _ = self.chrome.evaluate_script(&js);
@@ -373,6 +377,27 @@ impl App {
         self.relayout();
         self.sync_tabs();
         self.refresh_ui();
+    }
+
+    /// Tell the other computers where this one is, and list where they are, for Home's "pick up".
+    fn sync_devices(&mut self) {
+        let Some(dir) = self.session.settings.sync_dir.clone() else {
+            if self.devices_json != "[]" {
+                self.devices_json = "[]".into();
+                self.refresh_ui();
+            }
+            return;
+        };
+        let here = drift_core::sync::here(&self.session, epoch_ms());
+        let fp = drift_core::sync::device_fingerprint(&here);
+        if fp != self.device_last && drift_core::sync::write_device(&dir, &here).is_ok() {
+            self.device_last = fp;
+        }
+        let json = serde_json::to_string(&drift_core::sync::others(&dir, &self.session.settings.device_id)).unwrap_or_else(|_| "[]".into());
+        if json != self.devices_json {
+            self.devices_json = json;
+            self.refresh_ui();
+        }
     }
 
     /// Start syncing through a folder. If another computer already syncs there, take its setup
@@ -692,6 +717,12 @@ impl App {
                 return;
             }
             Command::StopSync => s.settings.sync_dir = None,
+            Command::SetDeviceName { name } => {
+                let n: String = name.trim().chars().take(40).collect();
+                if !n.is_empty() {
+                    s.settings.device_name = n;
+                }
+            }
             Command::InstallUpdate => {
                 if let Some((_, url)) = self.update.clone() {
                     updates::install(data_dir().join("updates"), url, self.proxy.clone());
@@ -1000,6 +1031,7 @@ impl App {
         if self.last_sync_check.elapsed() >= Duration::from_secs(2) {
             self.last_sync_check = Instant::now();
             self.sync_pull();
+            self.sync_devices();
         }
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
             self.save_now();
@@ -1059,6 +1091,12 @@ fn main() -> wry::Result<()> {
     };
     let mut session = session;
     session.ensure_comms();
+    if session.settings.device_id.is_empty() {
+        session.settings.device_id = session::PadId::new_v4().to_string();
+    }
+    if session.settings.device_name.trim().is_empty() {
+        session.settings.device_name = platform::device_name();
+    }
 
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -1146,6 +1184,8 @@ fn main() -> wry::Result<()> {
         sync_last: String::new(),
         sync_mtime: None,
         last_sync_check: Instant::now(),
+        device_last: String::new(),
+        devices_json: "[]".into(),
         tray: None,
         update: None,
     };

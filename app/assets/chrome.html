@@ -263,6 +263,8 @@
   <button id="ppill">Other pads' tabs in a pill at the bottom</button>
   <button id="login">Open at login</button>
   <button id="sync">Sync with my other computers…</button>
+  <div class="lbl" id="devlbl">This computer's name (Enter to save)</div>
+  <input id="devname" placeholder="e.g. MacBook" spellcheck="false" aria-label="This computer's name" maxlength="40">
   <button id="nosync">Stop syncing</button><hr>
   <button id="quit">Quit</button>
 </div>
@@ -704,6 +706,26 @@
     };
     grid.append(add);
     col.append(favs);
+    // Pick up where another computer is (pads and tabs are the same everywhere through sync).
+    if ((S.devices || []).length) {
+      const pc = el("div", "hcard");
+      pc.append(el("div", "lbl", "Pick up from"));
+      const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
+      for (const d of S.devices) {
+        const r = el("div", "hn"), txt = el("div", "hnt");
+        txt.append(el("b", "", d.name || "Another computer"), el("div", "dsub", (d.title || d.url || "Home") + " · " + ago(d.saved_at)));
+        const ic = el("div", "dic"); ic.style.width = ic.style.height = "38px";
+        ic.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>';
+        r.append(ic, txt);
+        r.onclick = () => {
+          const p = S.pads.find(p => p.id === d.pad), t = p && p.tabs.find(t => t.id === d.tab);
+          if (p) { send({ cmd: "select_pad", pad: p.id }); if (t) send({ cmd: "select_tab", pad: p.id, tab: t.id }); }
+          else if (d.url) send({ cmd: "add_pad", url: d.url });
+        };
+        pc.append(r);
+      }
+      col.append(pc);
+    }
     const running = DL.filter(d => d.status === "running");
     if (running.length) {
       const sp = el("div", "hcard");
@@ -861,6 +883,7 @@
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
   $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
+  $("devname").onkeydown = e => { if (e.key === "Enter" && $("devname").value.trim()) { send({ cmd: "set_device_name", name: $("devname").value }); $("devname").blur(); } };
   $("cpill").onclick = () => { send({ cmd: "set_comms_pill", on: !S.comms_pill }); closeMenus(); };
   $("ppill").onclick = () => { send({ cmd: "set_pads_pill", on: !S.pads_pill }); closeMenus(); };
   $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
@@ -936,6 +959,8 @@
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";
     $("nosync").style.display = S.sync ? "" : "none";
+    $("devlbl").style.display = $("devname").style.display = S.sync ? "" : "none";
+    if (document.activeElement !== $("devname")) $("devname").value = S.device_name || "";
     if (document.activeElement !== $("opacity")) $("opacity").value = S.opacity;
     if (document.activeElement !== $("glass")) { $("glass").value = S.glass ?? 2; setGlass(S.glass ?? 2); }
     const t = p && p.tabs.find(x => x.id === p.selected_tab);

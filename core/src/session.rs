@@ -110,11 +110,14 @@ pub struct Settings {
     pub colors: Colors,
     /// A cloud-synced folder that carries pads, tabs and settings to the user's other computers.
     pub sync_dir: Option<std::path::PathBuf>,
+    /// This computer, for the others' "pick up" list. Not synced. The id names its file in the sync folder.
+    pub device_id: String,
+    pub device_name: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 

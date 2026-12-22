@@ -42,6 +42,18 @@ pub fn raise_popups() {
     }
 }
 
+/// The Mac's name from System Settings > General > Sharing.
+pub fn device_name() -> String {
+    std::process::Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Mac".into())
+}
+
 /// Undo `give_back_focus`: a hidden app's windows can't be shown or focused.
 pub fn before_show(target: &EventLoopWindowTarget<UserEvent>) {
     target.show_application();

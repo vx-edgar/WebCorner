@@ -1,6 +1,6 @@
 //! Syncing the whole app (pads, tabs, settings) between computers through a folder the user's cloud
 //! drive already syncs (iCloud Drive, OneDrive, Dropbox). Sign-ins stay on each computer.
-use crate::session::Session;
+use crate::session::{PadId, Session, TabId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -28,6 +28,8 @@ pub fn shared_view(s: &Session) -> Session {
     let st = &mut c.settings;
     st.download_dir = None;
     st.sync_dir = None;
+    st.device_id.clear();
+    st.device_name.clear();
     st.open_at_login = true;
     st.material = Default::default();
     c
@@ -61,6 +63,8 @@ pub fn adopt(local: &mut Session, remote: Session) {
     let mine = &local.settings;
     s.settings.download_dir = mine.download_dir.clone();
     s.settings.sync_dir = mine.sync_dir.clone();
+    s.settings.device_id = mine.device_id.clone();
+    s.settings.device_name = mine.device_name.clone();
     s.settings.open_at_login = mine.open_at_login;
     s.settings.material = mine.material;
     s.ensure_comms();
@@ -77,6 +81,62 @@ pub fn write(dir: &Path, s: &Session, now_ms: u64) -> std::io::Result<()> {
     let tmp = dir.join(format!("{FILE}.tmp"));
     std::fs::write(&tmp, json)?;
     std::fs::rename(&tmp, dir.join(FILE))
+}
+
+/// Where one computer is (its open pad and tab), so the others can pick up there. Pads and tabs
+/// themselves are already the same everywhere; this is the part `shared_view` leaves out.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub saved_at: u64,
+    pub pad: Option<PadId>,
+    pub tab: Option<TabId>,
+    pub title: String,
+    pub url: String,
+}
+
+const DEVICE_PREFIX: &str = "webpad-device-";
+
+pub fn here(s: &Session, now_ms: u64) -> Device {
+    let pad = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id));
+    let tab = pad.and_then(|p| p.selected_tab.and_then(|t| p.tabs.iter().find(|x| x.id == t)));
+    Device {
+        id: s.settings.device_id.clone(),
+        name: s.settings.device_name.clone(),
+        saved_at: now_ms,
+        pad: pad.map(|p| p.id),
+        tab: tab.map(|t| t.id),
+        title: tab.map(|t| t.title.clone()).or(pad.map(|p| p.name.clone())).unwrap_or_default(),
+        url: tab.map(|t| t.url.clone()).unwrap_or_default(),
+    }
+}
+
+/// The part of `here` that, when it changes, is worth writing again (not the time).
+pub fn device_fingerprint(d: &Device) -> String {
+    serde_json::to_string(&Device { saved_at: 0, ..d.clone() }).unwrap_or_default()
+}
+
+pub fn write_device(dir: &Path, d: &Device) -> std::io::Result<()> {
+    let name = format!("{DEVICE_PREFIX}{}.json", d.id);
+    let tmp = dir.join(format!("{name}.tmp"));
+    std::fs::write(&tmp, serde_json::to_string_pretty(d)?)?;
+    std::fs::rename(&tmp, dir.join(name))
+}
+
+/// The other computers syncing through `dir`, most recently active first.
+pub fn others(dir: &Path, my_id: &str) -> Vec<Device> {
+    let mut v: Vec<Device> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(DEVICE_PREFIX) && n.ends_with(".json")))
+        .filter_map(|e| serde_json::from_str::<Device>(&std::fs::read_to_string(e.path()).ok()?).ok())
+        .filter(|d| !d.id.is_empty() && d.id != my_id)
+        .collect();
+    v.sort_by_key(|d| std::cmp::Reverse(d.saved_at));
+    v
 }
 
 /// Keep a copy of this computer's setup before another computer's replaces unsaved changes.
@@ -128,6 +188,25 @@ mod tests {
         adopt(&mut a, remote);
         let pad = a.pads.iter().find(|p| !p.comms).unwrap();
         assert_eq!(pad.tabs[0].title, "(2) Mail");
+    }
+
+    #[test]
+    fn devices_list_the_others_newest_first() {
+        let dir = std::env::temp_dir().join(format!("webpad-dev-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Session::default();
+        s.add_pad("example.com");
+        s.pads[0].tabs[0].title = "Example".into();
+        for (id, name, t) in [("mac", "MacBook", 5), ("pc", "Office PC", 9), ("me", "This", 7)] {
+            s.settings.device_id = id.into();
+            s.settings.device_name = name.into();
+            write_device(&dir, &here(&s, t)).unwrap();
+        }
+        let o = others(&dir, "me");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(o.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Office PC", "MacBook"]);
+        assert_eq!((o[0].title.as_str(), o[0].tab), ("Example", s.pads[0].selected_tab));
+        assert!(fingerprint(&s).contains("\"device_name\":\"\""), "names stay on each computer");
     }
 
     fn write_read(s: &Session) -> Session {
