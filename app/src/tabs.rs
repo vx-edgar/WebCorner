@@ -276,6 +276,11 @@ fn build_view(
     });
     // Comms pages see through to the window's material (glass.js clears their backgrounds).
     let builder = if comms { builder.with_transparent(true).with_initialization_script(include_str!("../assets/glass.js")).with_initialization_script(colors_js) } else { builder };
+    // WKWebView's own user agent leaves out Safari's "Version/.. Safari/.." part, so sites such as
+    // WhatsApp Web take it for an old browser and ask for Safari 15+.
+    // shortcut: fixed Safari version; raise it if a site starts asking for a newer Safari.
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15");
     let view = builder
         .with_url(url)
         .with_bounds(crate::units::bounds(content))
