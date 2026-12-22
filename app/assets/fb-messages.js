@@ -1,0 +1,15 @@
+// Comms' Messenger tab is facebook.com/messages (messenger.com closed in 2026): on that page Facebook's
+// own top bar is hidden, so the tab shows only the chats. Other Facebook pages stay whole.
+// shortcut: relies on Facebook's banner role and --header-height variable; recheck if the bar comes back.
+(() => {
+  if (window.top !== window || !/(^|\.)facebook\.com$/.test(location.hostname)) return;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`html.wp-msgs div[role="banner"] { display: none !important; } html.wp-msgs, html.wp-msgs body { --header-height: 0px !important; }`);
+  const check = () => {
+    document.documentElement.classList.toggle("wp-msgs", location.pathname.startsWith("/messages"));
+    if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  };
+  // Facebook changes pages without reloading.
+  setInterval(check, 1000);
+  document.addEventListener("DOMContentLoaded", check);
+})();

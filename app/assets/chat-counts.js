@@ -42,7 +42,7 @@
       return c;
     },
   };
-  const read = /(^|\.)web\.whatsapp\.com$/.test(host) ? readers.whatsapp : /(^|\.)messenger\.com$/.test(host) ? readers.messenger : null;
+  const read = /(^|\.)web\.whatsapp\.com$/.test(host) ? readers.whatsapp : /(^|\.)messenger\.com$/.test(host) || (/(^|\.)facebook\.com$/.test(host) && location.pathname.startsWith("/messages")) ? readers.messenger : null;
   if (!read) return;
   let last = "";
   setInterval(() => {

@@ -297,6 +297,7 @@ fn build_view(
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/no-passkeys.js") } else { "" })
         .with_initialization_script(notify_js)
         .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
+        .with_initialization_script(if comms { include_str!("../assets/fb-messages.js") } else { "" })
         .with_ipc_handler(move |req| {
             // Pages may only send the number-key shortcuts, never other panel commands.
             let key = matches!(commands::parse(req.body()), Some(Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. }));

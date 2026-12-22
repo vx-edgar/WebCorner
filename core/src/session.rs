@@ -237,7 +237,8 @@ fn new_tab_at(url: String) -> Tab {
 /// The messengers Comms starts with, as pinned tabs.
 pub const COMMS_APPS: [&str; 5] = [
     "https://web.whatsapp.com/",
-    "https://www.messenger.com/",
+    // Meta closed messenger.com in April 2026; the chats live on Facebook now.
+    "https://www.facebook.com/messages/",
     "https://web.telegram.org/a/",
     "https://www.instagram.com/direct/inbox/",
     "https://teams.microsoft.com/",
@@ -328,7 +329,13 @@ impl Session {
 
     /// Add the Comms pad, first, if this session doesn't have it yet.
     pub fn ensure_comms(&mut self) {
-        if self.pads.iter().any(|p| p.comms) {
+        if let Some(c) = self.pads.iter_mut().find(|p| p.comms) {
+            // Older sessions: messenger.com now just sends people to Facebook's home page.
+            for t in &mut c.tabs {
+                if url::Url::parse(&t.url).ok().and_then(|u| u.host_str().map(|h| h == "messenger.com" || h.ends_with(".messenger.com"))).unwrap_or(false) {
+                    t.url = COMMS_APPS[1].to_string();
+                }
+            }
             return;
         }
         let tabs: Vec<Tab> = COMMS_APPS.iter().map(|u| Tab { pinned: true, ..new_tab_at(u.to_string()) }).collect();
@@ -1080,5 +1087,15 @@ mod tests {
         save(&path, &Session::default()).unwrap();
         assert!(!dir.path().join("session.json.tmp").exists());
         let _: Session = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn old_messenger_tabs_move_to_facebook_messages() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        s.pads[0].tabs[1].url = "https://www.messenger.com/t/123".into();
+        s.ensure_comms();
+        assert_eq!(s.pads[0].tabs[1].url, "https://www.facebook.com/messages/");
+        assert_eq!(s.pads[0].tabs[0].url, COMMS_APPS[0]);
     }
 }
