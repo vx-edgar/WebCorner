@@ -70,6 +70,7 @@ pub enum Command {
     /// Another account of the messenger at `url`, in the Comms pad.
     AddAccount { pad: PadId, url: String },
     SetVerticalTabs { on: bool },
+    SetCommsPill { on: bool },
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
     SetOpacity { percent: u8 },
@@ -168,7 +169,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "comms_pill": s.settings.comms_pill, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]

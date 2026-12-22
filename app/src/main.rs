@@ -433,7 +433,7 @@ impl App {
     /// Comms with tabs across: the tab bar is a pill at the bottom.
     fn pill(&self) -> bool {
         let s = &self.session;
-        !s.home && layout::tab_column(&s.settings) == 0 && s.pads.iter().any(|p| p.comms && Some(p.id) == s.selected_pad)
+        !s.home && s.settings.comms_pill && layout::tab_column(&s.settings) == 0 && s.pads.iter().any(|p| p.comms && Some(p.id) == s.selected_pad)
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
@@ -642,6 +642,7 @@ impl App {
             }
             Command::SetTabsCollapsed { on } => s.settings.tabs_collapsed = on,
             Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
+            Command::SetCommsPill { on } => s.settings.comms_pill = on,
             Command::SetMaterial { material } => {
                 s.settings.material = material;
                 self.material = material::apply(&self.window, material);

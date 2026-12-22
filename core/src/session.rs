@@ -101,6 +101,8 @@ pub struct Settings {
     pub opacity: u8,
     /// How see-through the glass is: 0 = A (most solid) .. 3 = D (clearest). Edgar picked C.
     pub glass: u8,
+    /// Comms' tabs in a floating pill at the bottom (true) or in the bar at the top.
+    pub comms_pill: bool,
     pub material: Material,
     pub theme: Theme,
     pub colors: Colors,
@@ -110,7 +112,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None }
     }
 }
 

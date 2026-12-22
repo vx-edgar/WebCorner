@@ -243,6 +243,7 @@
   <div class="lbl">Glass: <span id="glassname"></span></div>
   <input type="range" id="glass" min="0" max="3" step="1">
   <button id="vtabs">Vertical tabs</button>
+  <button id="cpill">Comms tabs in a pill at the bottom</button>
   <button id="login">Open at login</button>
   <button id="sync">Sync with my other computers…</button>
   <button id="nosync">Stop syncing</button><hr>
@@ -815,6 +816,7 @@
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
   $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
+  $("cpill").onclick = () => { send({ cmd: "set_comms_pill", on: !S.comms_pill }); closeMenus(); };
   $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
 
   // Split view: grab the gap between two panes and drag to resize them.
@@ -857,7 +859,7 @@
   window.render = state => {
     mergeCounts(state);
     S = state;
-    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (!S.home && !S.vertical_tabs && cur() && cur().comms ? " pill" : "");
+    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (!S.home && !S.vertical_tabs && S.comms_pill !== false && cur() && cur().comms ? " pill" : "");
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     renderMaterials();
@@ -874,6 +876,7 @@
     $("tabs").style.setProperty("--others", $("tabs").querySelectorAll(".tab:not(.sel):not(.hid)").length);
     $("tabs").querySelector(".tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
+    $("cpill").className = S.comms_pill !== false ? "chk" : "";
     $("login").className = S.open_at_login ? "chk" : "";
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";
