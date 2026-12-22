@@ -197,7 +197,9 @@ impl App {
         let px = |v: f64| (v * self.scale).round() as i32;
         let w = px(w.max(360.0)).min(self.win.0 - layout::GRIP * 2);
         let x = px(x).clamp(layout::GRIP, (self.win.0 - w - layout::GRIP).max(layout::GRIP));
-        let r = Rect { x, y: px(layout::TABBAR_H as f64 + 2.0), w, h: px(34.0) };
+        // Just under the top bar (vertical tabs), or just above the bottom tab pill.
+        let y = if self.pill() { self.win.1 - px(layout::TABBAR_H as f64 + 36.0) } else { px(layout::TABBAR_H as f64 + 2.0) };
+        let r = Rect { x, y, w, h: px(34.0) };
         // JSON is valid JS; "</" can't end the script early once escaped.
         let js = |v: String| v.replace("</", "<\\/");
         let html = include_str!("../assets/address.html")
@@ -425,7 +427,13 @@ impl App {
     /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
         let st = &self.session.settings;
-        layout(st.edge, self.win.0, self.win.1, layout::tab_column(st)).content
+        layout(st.edge, self.win.0, self.win.1, layout::tab_column(st), self.pill()).content
+    }
+
+    /// Comms with tabs across: the tab bar is a pill at the bottom.
+    fn pill(&self) -> bool {
+        let s = &self.session;
+        !s.home && layout::tab_column(&s.settings) == 0 && s.pads.iter().any(|p| p.comms && Some(p.id) == s.selected_pad)
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {

@@ -53,17 +53,19 @@ pub struct Layout {
     pub content: Rect,
 }
 
-/// Pad strip on the side facing the screen edge, tab bar across the rest, content below,
-/// with a GRIP margin on the content's outer side and bottom for resizing. Vertical tabs take
-/// a `tab_col` wide column beside the strip, out of the content.
-pub fn layout(edge: Edge, w: i32, h: i32, tab_col: i32) -> Layout {
+/// Pad strip on the side facing the screen edge, with a GRIP margin on the content's outer side
+/// for resizing. The bar is on top with the content below it, except with `pill` (Comms with tabs
+/// across, Edgar's pick 2026-12-22): then it floats as a pill at the bottom, content above it.
+/// Vertical tabs take a `tab_col` wide column beside the strip.
+pub fn layout(edge: Edge, w: i32, h: i32, tab_col: i32, pill: bool) -> Layout {
     let rest_w = (w - STRIP_W).max(0);
     let col = tab_col.min(rest_w);
     let (strip_x, rest_x, content_x) = if edge.strip_left() { (0, STRIP_W, STRIP_W + col) } else { (rest_w, 0, GRIP) };
+    let (bar_y, content_y) = if pill && col == 0 { ((h - TABBAR_H).max(0), GRIP) } else { (0, TABBAR_H) };
     Layout {
         strip: Rect { x: strip_x, y: 0, w: STRIP_W, h },
-        tabbar: Rect { x: rest_x, y: 0, w: rest_w, h: TABBAR_H },
-        content: Rect { x: content_x, y: TABBAR_H, w: (rest_w - col - GRIP).max(0), h: (h - TABBAR_H - GRIP).max(0) },
+        tabbar: Rect { x: rest_x, y: bar_y, w: rest_w, h: TABBAR_H },
+        content: Rect { x: content_x, y: content_y, w: (rest_w - col - GRIP).max(0), h: (h - TABBAR_H - GRIP).max(0) },
     }
 }
 
@@ -156,26 +158,29 @@ mod tests {
 
     #[test]
     fn layout_puts_strip_on_edge_side() {
-        let l = layout(Edge::Right, 480, 1000, 0);
+        let l = layout(Edge::Right, 480, 1000, 0, true);
         assert_eq!(l.strip, Rect { x: 424, y: 0, w: 56, h: 1000 });
-        assert_eq!(l.tabbar, Rect { x: 0, y: 0, w: 424, h: 44 });
-        assert_eq!(l.content, Rect { x: 5, y: 44, w: 419, h: 951 });
-        let l = layout(Edge::BottomLeft, 480, 1000, 0);
+        assert_eq!(l.tabbar, Rect { x: 0, y: 956, w: 424, h: 44 }, "tabs: a pill at the bottom");
+        assert_eq!(l.content, Rect { x: 5, y: 5, w: 419, h: 951 });
+        let l = layout(Edge::BottomLeft, 480, 1000, 0, true);
         assert_eq!(l.strip.x, 0);
-        assert_eq!(l.tabbar, Rect { x: 56, y: 0, w: 424, h: 44 });
-        assert_eq!(l.content, Rect { x: 56, y: 44, w: 419, h: 951 });
+        assert_eq!(l.tabbar, Rect { x: 56, y: 956, w: 424, h: 44 });
+        assert_eq!(l.content, Rect { x: 56, y: 5, w: 419, h: 951 });
+        let l = layout(Edge::Right, 480, 1000, 0, false);
+        assert_eq!((l.tabbar.y, l.content.y), (0, 44), "other pads: the bar on top");
+        assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W, true).content.y, 44, "vertical tabs keep the top bar");
     }
 
     #[test]
     fn vertical_tabs_take_a_column_beside_the_strip() {
-        assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W).content, Rect { x: 5, y: 44, w: 239, h: 951 });
-        assert_eq!(layout(Edge::Left, 480, 1000, TABCOL_W).content, Rect { x: 236, y: 44, w: 239, h: 951 });
+        assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W, false).content, Rect { x: 5, y: 44, w: 239, h: 951 });
+        assert_eq!(layout(Edge::Left, 480, 1000, TABCOL_W, false).content, Rect { x: 236, y: 44, w: 239, h: 951 });
         let mut s = crate::session::Settings::default();
         assert_eq!(tab_column(&s), 0);
         s.vertical_tabs = true;
         assert_eq!(tab_column(&s), TABCOL_W);
         s.tabs_collapsed = true;
         assert_eq!(tab_column(&s), TABCOL_ICONS_W);
-        assert_eq!(layout(Edge::Left, 480, 1000, TABCOL_ICONS_W).content.x, 100);
+        assert_eq!(layout(Edge::Left, 480, 1000, TABCOL_ICONS_W, false).content.x, 100);
     }
 }
