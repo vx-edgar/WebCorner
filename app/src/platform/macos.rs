@@ -216,6 +216,38 @@ pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
 /// macOS gets the number-key shortcuts from keys.js in each page.
 pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
 
+/// WebKit holds pages in apps near 60 fps; only Safari turns that off. Turn off the same WebKit
+/// feature ("PreferPageRenderingUpdatesNear60FPSEnabled") so pages follow 120 Hz ProMotion screens.
+/// shortcut: private WebKit API (fine unsigned, never App Store); if Apple renames it this does nothing.
+pub fn full_frame_rate(view: &wry::WebView) {
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    use wry::WebViewExtMacOS;
+    let wv = view.webview();
+    let Some(cls) = AnyClass::get(c"WKPreferences") else { return };
+    unsafe {
+        let ok: Bool = msg_send![cls, respondsToSelector: sel!(_features)];
+        if !ok.as_bool() {
+            return;
+        }
+        let config: *mut AnyObject = msg_send![&*wv, configuration];
+        let prefs: *mut AnyObject = msg_send![config, preferences];
+        let Some(prefs) = prefs.as_ref() else { return };
+        let ok: Bool = msg_send![prefs, respondsToSelector: sel!(_setEnabled:forFeature:)];
+        if !ok.as_bool() {
+            return;
+        }
+        let features: *mut NSArray<AnyObject> = msg_send![cls, _features];
+        let Some(features) = features.as_ref() else { return };
+        for f in features.iter() {
+            let key: *mut NSString = msg_send![&*f, key];
+            if key.as_ref().is_some_and(|k| k.to_string() == "PreferPageRenderingUpdatesNear60FPSEnabled") {
+                let _: () = msg_send![prefs, _setEnabled: Bool::NO, forFeature: &*f];
+            }
+        }
+    }
+}
+
 /// Clip the whole panel, pages included, to rounded corners.
 pub fn round_corners(window: &tao::window::Window, radius: f64) {
     use objc2::msg_send;

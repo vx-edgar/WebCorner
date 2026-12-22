@@ -172,6 +172,9 @@ pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
 
 /// WebPad's shortcuts (Ctrl/Alt+1..9, Ctrl+T, Ctrl+W), caught by WebView2 before the page sees them: works
 /// while a page is loading, in the PDF viewer and on pages that swallow keys.
+/// WebView2 already follows the screen's refresh rate.
+pub fn full_frame_rate(_view: &wry::WebView) {}
+
 pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
     use webview2_com::AcceleratorKeyPressedEventHandler;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};

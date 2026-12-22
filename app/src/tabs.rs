@@ -376,5 +376,6 @@ fn build_view(
         .build_as_child(window)?;
     crate::platform::attach_shields(&view, shields);
     crate::platform::attach_keys(&view, proxy);
+    crate::platform::full_frame_rate(&view);
     Ok(view)
 }
