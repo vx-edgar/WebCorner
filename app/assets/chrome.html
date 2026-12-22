@@ -278,6 +278,7 @@
   <input id="tabname" placeholder="Name this tab (e.g. Business)" spellcheck="false" aria-label="Tab name">
   <button id="closetab">Close tab</button>
   <button id="pintab">Pin tab</button>
+  <button id="favtab">Add to favorites</button>
   <button id="splittab">Open in split view</button>
   <button id="sleeptab">Hibernate tab (Ctrl+H)</button>
   <hr><div class="lbl">Group</div>
@@ -627,6 +628,7 @@
   function renderTabMenu(p) {
     const t = menuTab;
     $("pintab").textContent = t.pinned ? "Unpin tab" : "Pin tab";
+    $("favtab").textContent = (S.favorites || []).includes(t.url) ? "Remove from favorites" : "Add to favorites";
     $("tabname").value = t.label || "";
     $("closetab").style.display = t.account ? "none" : "block"; // an account tab has its own Remove
     $("addacct").style.display = p.comms && glyph(t.url) ? "block" : "none";
@@ -771,6 +773,7 @@
   };
   $("splitdir").onclick = () => { const p = cur(); if (p) send({ cmd: "set_split_rows", pad: p.id, on: !p.split_rows }); };
   $("splitx").onclick = () => { const p = cur(); if (p) send({ cmd: "split_clear", pad: p.id }); };
+  $("favtab").onclick = () => { if (menuTab) send({ cmd: (S.favorites || []).includes(menuTab.url) ? "remove_favorite" : "add_favorite", url: menuTab.url }); closeMenus(); };
   $("sleeptab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "hibernate_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("ungroup").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: null }); closeMenus(); };
   $("newgroup").onkeydown = e => {
