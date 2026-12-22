@@ -80,6 +80,7 @@ pub enum Command {
     SetGlass { level: u8 },
     ChooseSyncFolder,
     StopSync,
+    PinPad { pad: PadId, on: bool },
     SetDeviceName { name: String },
     PinTab { pad: PadId, tab: TabId, on: bool },
     /// `group: null` takes the tab out of its group.
@@ -165,6 +166,8 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 "favicon": p.selected_tab.and_then(|id| p.tabs.iter().find(|t| t.id == id)).and_then(|t| icon(&t.url)).or_else(|| host.map(|h| format!("https://{h}/favicon.ico"))),
                 "tabs": p.tabs.iter().enumerate().map(|(i, t)| json!({"account_no": account_no(i), "account": t.account.is_some(), "label": t.label, "id": t.id, "title": t.title, "url": t.url, "pinned": t.pinned, "group": t.group, "asleep": t.asleep, "attention": t.attention, "favicon": icon(&t.url), "unread": crate::session::unread(&t.title)})).collect::<Vec<_>>(),
                 "comms": p.comms,
+                "pinned": !p.pinned_tabs.is_empty(),
+                "locked": p.pinned_tabs.iter().map(|(t, _)| t).collect::<Vec<_>>(),
                 "panes": p.panes(),
                 "split_rows": p.split_rows,
                 "split_sizes": p.split_sizes,

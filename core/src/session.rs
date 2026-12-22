@@ -163,6 +163,9 @@ pub struct Pad {
     pub split_sizes: Vec<f64>,
     /// Comms already got its separate Messenger and Facebook tabs (done once, so closing one sticks).
     pub facebook_split: bool,
+    /// Pinned pad: the tabs it had when pinned, with their addresses then. Those tabs can't be closed,
+    /// and opening the pad brings them all back (woken, or re-made if gone). Empty = not pinned.
+    pub pinned_tabs: Vec<(TabId, String)>,
 }
 
 impl Default for Pad {
@@ -180,6 +183,7 @@ impl Default for Pad {
             split_rows: false,
             split_sizes: Vec::new(),
             facebook_split: false,
+            pinned_tabs: Vec::new(),
         }
     }
 }
@@ -461,7 +465,7 @@ impl Session {
     }
 
     pub fn remove_pad(&mut self, id: PadId) {
-        let Some(i) = self.pads.iter().position(|p| p.id == id && !p.comms) else { return };
+        let Some(i) = self.pads.iter().position(|p| p.id == id && !p.comms && p.pinned_tabs.is_empty()) else { return };
         self.pads.remove(i);
         if self.selected_pad == Some(id) {
             self.selected_pad = neighbour(i, self.pads.len()).map(|j| self.pads[j].id);
@@ -490,9 +494,28 @@ impl Session {
     }
 
     pub fn select_pad(&mut self, id: PadId) {
-        if self.pads.iter().any(|p| p.id == id) {
-            self.selected_pad = Some(id);
-            self.home = false;
+        let Some(p) = self.pad_mut(id) else { return };
+        // A pinned pad comes back with all its saved tabs open.
+        for (i, (tab, url)) in p.pinned_tabs.clone().into_iter().enumerate() {
+            match p.tabs.iter_mut().find(|t| t.id == tab) {
+                Some(t) => t.asleep = false,
+                None => p.tabs.insert(i.min(p.tabs.len()), Tab { id: tab, url, ..Default::default() }),
+            }
+        }
+        if p.selected_tab.is_none() && !p.comms {
+            p.selected_tab = p.tabs.first().map(|t| t.id);
+        }
+        self.selected_pad = Some(id);
+        self.home = false;
+    }
+
+    /// Pin: save the pad's tabs and addresses as they are now; the first one is the pad's address
+    /// for new tabs. Unpin forgets them.
+    pub fn pin_pad(&mut self, id: PadId, on: bool) {
+        let Some(p) = self.pad_mut(id).filter(|p| !p.comms) else { return };
+        p.pinned_tabs = if on { p.tabs.iter().map(|t| (t.id, t.url.clone())).collect() } else { Vec::new() };
+        if let Some((_, url)) = p.pinned_tabs.first() {
+            p.home_url = url.clone();
         }
     }
 
@@ -520,6 +543,9 @@ impl Session {
 
     pub fn close_tab(&mut self, pad: PadId, tab: TabId) {
         let Some(p) = self.pad_mut(pad) else { return };
+        if p.pinned_tabs.iter().any(|(t, _)| *t == tab) {
+            return; // a pinned pad's saved tabs stay
+        }
         let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
         let t = p.tabs.remove(i);
         if p.selected_tab == Some(tab) {
@@ -919,6 +945,30 @@ mod tests {
         assert_eq!(tab_order(&s, pad), ["b", "d", "c@work", "a"]);
         s.set_tab_group(pad, ids[2], Some("  ")); // blank name = no group
         assert_eq!(tab_order(&s, pad), ["b", "d", "c@work", "a"]);
+    }
+
+    #[test]
+    fn pinned_pad_keeps_and_brings_back_its_tabs() {
+        let mut s = Session::default();
+        let p = s.add_pad("example.com").unwrap();
+        let first = s.pads[0].tabs[0].id;
+        let second = s.new_tab(p, "example.org").unwrap();
+        s.pin_pad(p, true);
+        assert_eq!(s.pads[0].home_url, "https://example.com/", "first saved tab is the pad's address");
+        let extra = s.new_tab(p, "news.example.net").unwrap();
+        s.close_tab(p, first);
+        s.close_tab(p, extra);
+        assert_eq!(s.pads[0].tabs.len(), 2, "saved tabs can't be closed, others can");
+        s.pads[0].tabs.retain(|t| t.id != second); // gone some other way (e.g. an old sync copy)
+        s.pads[0].tabs[0].asleep = true;
+        s.remove_pad(p);
+        assert_eq!(s.pads.len(), 1, "a pinned pad can't be removed");
+        s.select_pad(p);
+        let t = &s.pads[0].tabs;
+        assert_eq!((t.len(), t[1].id, t[1].url.as_str(), t[0].asleep), (2, second, "https://example.org/", false));
+        s.pin_pad(p, false);
+        s.close_tab(p, first);
+        assert_eq!(s.pads[0].tabs.len(), 1);
     }
 
     #[test]

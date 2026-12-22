@@ -717,6 +717,7 @@ impl App {
                 return;
             }
             Command::StopSync => s.settings.sync_dir = None,
+            Command::PinPad { pad, on } => s.pin_pad(pad, on),
             Command::SetDeviceName { name } => {
                 let n: String = name.trim().chars().take(40).collect();
                 if !n.is_empty() {

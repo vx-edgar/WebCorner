@@ -54,6 +54,8 @@
   .dkinds { color:var(--dim); font-size:11px; font-weight:400; margin-top:2px; }
   .dic { flex:none; border-radius:var(--r2); background:var(--surf2); display:flex; align-items:center; justify-content:center; font-weight:700; overflow:hidden; }
   .dic img { width:70%; height:70%; }
+  .padpin { position:absolute; left:-4px; bottom:-4px; width:16px; height:16px; border-radius:50%; background:var(--acc); display:flex; z-index:1; }
+  .padpin svg { width:11px; height:11px; margin:auto; fill:none; stroke:#111; stroke-width:2.2; stroke-linejoin:round; }
   #home { flex:none; margin-bottom:6px; } #home svg { width:20px; height:20px; fill:none; stroke:var(--fg); stroke-width:1.8; stroke-linejoin:round; }
   .hhead { padding:16px 14px 6px; } .htitle { font-size:18px; font-weight:600; }
   .divider { position:fixed; cursor:col-resize; z-index:2; display:flex; align-items:center; justify-content:center; }
@@ -269,7 +271,7 @@
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div></div>
-<div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="rmpad">Remove pad</button></div>
+<div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="pinpad">Pin pad</button><button id="rmpad">Remove pad</button></div>
 <div id="dividers"></div>
 <div class="menu" id="vidmenu"></div>
 <div class="menu" id="tabmenu">
@@ -405,6 +407,7 @@
   $("shield").onclick = () => { const p = cur(); if (p) send({ cmd: "set_shields", pad: p.id, on: !p.shields }); };
   $("bell").onclick = () => { const p = cur(); if (p) send({ cmd: "set_notifications", pad: p.id, on: !p.notifications }); };
   let menuPad = null;
+  $("pinpad").onclick = () => { const p = S.pads.find(p => p.id === menuPad); if (p) send({ cmd: "pin_pad", pad: p.id, on: !p.pinned }); closeMenus(); };
   $("rmpad").onclick = () => { if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
   $("padname").onkeydown = e => {
     if (e.key === "Enter" && menuPad && $("padname").value.trim()) { send({ cmd: "rename_pad", pad: menuPad, name: $("padname").value }); closeMenus(); $("padname").blur(); }
@@ -452,11 +455,13 @@
       b.appendChild(img);
     } else letter();
     b.onclick = () => send({ cmd: "select_pad", pad: p.id });
+    if (p.pinned) { const k = document.createElement("span"); k.className = "padpin"; k.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>'; b.appendChild(k); }
     if (p.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = p.unread > 99 ? "99+" : p.unread; b.appendChild(n); }
     else if (p.tabs.some(t => t.attention)) { const n = document.createElement("span"); n.className = "badge"; n.style.minWidth = "10px"; n.style.height = "10px"; n.style.padding = "0"; b.appendChild(n); }
     // Comms is permanent: it can be renamed but not removed.
     b.oncontextmenu = e => {
-      e.preventDefault(); menuPad = p.id; $("rmpad").style.display = p.comms ? "none" : "block";
+      e.preventDefault(); menuPad = p.id; $("rmpad").style.display = p.comms || p.pinned ? "none" : "block";
+      $("pinpad").style.display = p.comms ? "none" : "block"; $("pinpad").textContent = p.pinned ? "Unpin pad" : "Pin pad (keep these tabs)";
       openMenu($("padmenu"), b); $("padname").value = p.name; $("padname").focus(); $("padname").select();
     };
     b.draggable = true;
@@ -503,7 +508,7 @@
     x.onclick = e => { e.stopPropagation(); send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
     // First click switches to the tab; a click on the tab already open shows its address.
     b.onclick = () => { if (t.id !== p.selected_tab) send({ cmd: "select_tab", pad: p.id, tab: t.id }); else showAddr(t, b); };
-    b.onauxclick = e => { if (e.button === 1 && !t.pinned) send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
+    b.onauxclick = e => { if (e.button === 1 && !t.pinned && !(p.locked || []).includes(t.id)) send({ cmd: "close_tab", pad: p.id, tab: t.id }); };
     b.oncontextmenu = e => { e.preventDefault(); menuTab = t; openMenu($("tabmenu"), b); renderTabMenu(p); };
     b.draggable = true;
     b.ondragstart = e => { dragTab = t.id; e.dataTransfer.effectAllowed = "move"; };
@@ -517,7 +522,8 @@
       if (t.id === p.selected_tab && !S.vertical_tabs) { label.textContent = appName(t); b.classList.add("named"); }
       else label.textContent = g ? "" : ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0);
       b.append(...(fav ? [fav] : []), label);
-    } else b.append(...(fav ? [fav] : []), label, x);
+    } else if ((p.locked || []).includes(t.id)) b.append(...(fav ? [fav] : []), label); // pinned pad's saved tab: no ×
+    else b.append(...(fav ? [fav] : []), label, x);
     if (t.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = t.unread > 99 ? "99+" : t.unread; label.after(n); }
     if (t.group && collapsed.has(t.group) && t.id !== p.selected_tab) b.classList.add("hid");
     if (t.asleep) { b.classList.add("asleep"); b.title = "Hibernated: click to wake. " + t.url; }
@@ -630,7 +636,7 @@
     $("pintab").textContent = t.pinned ? "Unpin tab" : "Pin tab";
     $("favtab").textContent = (S.favorites || []).includes(t.url) ? "Remove from favorites" : "Add to favorites";
     $("tabname").value = t.label || "";
-    $("closetab").style.display = t.account ? "none" : "block"; // an account tab has its own Remove
+    $("closetab").style.display = t.account || (p.locked || []).includes(t.id) ? "none" : "block"; // an account tab has its own Remove
     $("addacct").style.display = p.comms && glyph(t.url) ? "block" : "none";
     $("rmacct").style.display = p.comms && t.account ? "block" : "none";
     const inSplit = p.panes.includes(t.id);
