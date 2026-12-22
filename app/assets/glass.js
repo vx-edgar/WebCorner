@@ -75,8 +75,16 @@
   // dialogs are small or marked, so they keep their colors.
   const solid = c => { const m = c.match(/[\d.]+/g); return m && (m.length < 4 || +m[3] > 0.9); };
   const big = (e, W, H) => { const r = e.getBoundingClientRect(); return r.width * r.height >= W * H * 0.06; };
+  // Hit-testing skips elements with pointer-events: none, which WhatsApp sets on the list left under a
+  // drawer; for the length of one check every element counts.
+  const hits = new CSSStyleSheet(); hits.replaceSync("* { pointer-events: auto !important; }");
   const paint = () => {
     const W = innerWidth, H = innerHeight, done = new Set();
+    const before = [...document.adoptedStyleSheets]; // a copy: the property is a live array
+    document.adoptedStyleSheets = [...before, hits];
+    try { paintAll(W, H, done); } finally { document.adoptedStyleSheets = before; }
+  };
+  const paintAll = (W, H, done) => {
     for (let x = 0.05; x < 1; x += 0.1) for (let y = 0.05; y < 1; y += 0.1) {
       const stack = document.elementsFromPoint(x * W, y * H);
       for (const e of stack) {
