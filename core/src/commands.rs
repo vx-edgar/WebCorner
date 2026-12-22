@@ -141,7 +141,8 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
                 let u = url::Url::parse(url).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
                 Some(format!("https://{}/favicon.ico", u.host_str()?))
             };
-            let host_of = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string));
+            // Facebook's chats page is Comms' Messenger app: counted apart from the rest of Facebook.
+            let host_of = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| if u.path().starts_with("/messages") { format!("{h}/messages") } else { h.to_string() }));
             // "WhatsApp 2": numbered only when an app has more than one account tab.
             let account_no = |i: usize| {
                 let h = host_of(&p.tabs[i].url)?;

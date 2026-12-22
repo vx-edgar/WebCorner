@@ -154,6 +154,8 @@ pub struct Pad {
     pub split_rows: bool,
     /// Each split pane's share of the room, from dragging the dividers; empty = equal.
     pub split_sizes: Vec<f64>,
+    /// Comms already got its separate Messenger and Facebook tabs (done once, so closing one sticks).
+    pub facebook_split: bool,
 }
 
 impl Default for Pad {
@@ -170,6 +172,7 @@ impl Default for Pad {
             split: Vec::new(),
             split_rows: false,
             split_sizes: Vec::new(),
+            facebook_split: false,
         }
     }
 }
@@ -235,10 +238,11 @@ fn new_tab_at(url: String) -> Tab {
 }
 
 /// The messengers Comms starts with, as pinned tabs.
-pub const COMMS_APPS: [&str; 5] = [
+pub const COMMS_APPS: [&str; 6] = [
     "https://web.whatsapp.com/",
     // Meta closed messenger.com in April 2026; the chats live on Facebook now.
     "https://www.facebook.com/messages/",
+    "https://www.facebook.com/",
     "https://web.telegram.org/a/",
     "https://www.instagram.com/direct/inbox/",
     "https://teams.microsoft.com/",
@@ -336,6 +340,21 @@ impl Session {
                     t.url = COMMS_APPS[1].to_string();
                 }
             }
+            // Once: Messenger (Facebook's chats page) and the whole of Facebook as two tabs, adding
+            // whichever is missing. The old Messenger tab may already sit on Facebook's home page.
+            if !c.facebook_split {
+                c.facebook_split = true;
+                let fb = |u: &str| url::Url::parse(u).ok().filter(|u| u.host_str().is_some_and(|h| h == "facebook.com" || h.ends_with(".facebook.com")));
+                let is_msgs = |u: &str| fb(u).is_some_and(|u| u.path().starts_with("/messages"));
+                let is_site = |u: &str| fb(u).is_some_and(|u| !u.path().starts_with("/messages"));
+                let after = c.tabs.iter().rposition(|t| fb(&t.url).is_some()).map_or(1.min(c.tabs.len()), |i| i + 1);
+                let mut add = Vec::new();
+                if !c.tabs.iter().any(|t| is_msgs(&t.url)) { add.push(COMMS_APPS[1]); }
+                if !c.tabs.iter().any(|t| is_site(&t.url)) { add.push(COMMS_APPS[2]); }
+                for (i, u) in add.into_iter().enumerate() {
+                    c.tabs.insert(after + i, Tab { pinned: true, ..new_tab_at(u.to_string()) });
+                }
+            }
             return;
         }
         let tabs: Vec<Tab> = COMMS_APPS.iter().map(|u| Tab { pinned: true, ..new_tab_at(u.to_string()) }).collect();
@@ -346,6 +365,7 @@ impl Session {
             selected_tab: None, // opens on its dashboard
             tabs,
             comms: true,
+            facebook_split: true,
             ..Pad::default()
         };
         self.selected_pad.get_or_insert(pad.id);
@@ -1097,5 +1117,23 @@ mod tests {
         s.ensure_comms();
         assert_eq!(s.pads[0].tabs[1].url, "https://www.facebook.com/messages/");
         assert_eq!(s.pads[0].tabs[0].url, COMMS_APPS[0]);
+        assert_eq!(s.pads[0].tabs.len(), COMMS_APPS.len(), "a new Comms already has both");
+    }
+
+    #[test]
+    fn old_comms_gets_messenger_and_facebook_once() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let c = &mut s.pads[0];
+        c.facebook_split = false;
+        c.tabs.remove(2); // no Facebook tab
+        c.tabs[1].url = "https://www.facebook.com/".into(); // the old Messenger tab, redirected
+        s.ensure_comms();
+        let urls: Vec<&str> = s.pads[0].tabs.iter().map(|t| t.url.as_str()).collect();
+        assert_eq!(&urls[1..3], &["https://www.facebook.com/", "https://www.facebook.com/messages/"]);
+        assert_eq!(urls.len(), COMMS_APPS.len());
+        s.pads[0].tabs.remove(2); // closing one by hand sticks
+        s.ensure_comms();
+        assert_eq!(s.pads[0].tabs.len(), COMMS_APPS.len() - 1);
     }
 }
