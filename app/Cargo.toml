@@ -1,6 +1,6 @@
 [package]
 name = "drift"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2021"
 description = "An edge-reveal browser"
 
