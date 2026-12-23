@@ -78,8 +78,10 @@
   // Hit-testing skips elements with pointer-events: none, which WhatsApp sets on the list left under a
   // drawer; for the length of one check every element counts.
   const hits = new CSSStyleSheet(); hits.replaceSync("* { pointer-events: auto !important; }");
+  let seeThrough = new Set();
   const paint = () => {
     const W = innerWidth, H = innerHeight, done = new Set();
+    seeThrough = new Set();
     const before = [...document.adoptedStyleSheets]; // a copy: the property is a live array
     document.adoptedStyleSheets = [...before, hits];
     try { paintAll(W, H, done); } finally { document.adoptedStyleSheets = before; }
@@ -99,15 +101,37 @@
         // Chat wallpaper doodles: a picture on a big area.
         if (cs.backgroundImage.startsWith("url(")) e.style.setProperty("background-image", "none", "important");
       }
-      // A see-through panel drawn over other content (WhatsApp's Channels or Archived drawer over the chat
-      // list) would show that content through it: such a panel gets a solid background instead.
-      stack.forEach((e, i) => {
-        if (e.style.getPropertyValue("--wp-made-solid") || !big(e, W, H)) return;
-        const bg = getComputedStyle(e).backgroundColor;
-        if (bg === "rgba(0, 0, 0, 0)" || solid(bg)) return;
-        const covers = stack.slice(i + 1).some(u => u !== document.body && u !== document.documentElement && !u.contains(e) && (u.matches("img, svg") || [...u.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
-        if (covers) { e.style.setProperty("background-color", "var(--wp-solid)", "important"); e.style.setProperty("--wp-made-solid", "1"); }
-      });
+      for (const e of stack) if (big(e, W, H)) seeThrough.add(e);
+    }
+    // A see-through panel over other content (WhatsApp's Status, Channels or Communities pane sliding
+    // over the chat list) shows that content through it. Found by layout, not hit-testing: a big
+    // see-through element whose box, or an ancestor's, sits on a visible sibling's box turns solid,
+    // and goes back to glass once nothing is under it.
+    const shown = el => {
+      if (el.checkVisibility) return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      const cs = getComputedStyle(el); return cs.visibility !== "hidden" && +cs.opacity > 0;
+    };
+    const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    for (const e of seeThrough) {
+      const bg = getComputedStyle(e).backgroundColor;
+      const made = !!e.style.getPropertyValue("--wp-made-solid");
+      if (!made && (bg === "rgba(0, 0, 0, 0)" || solid(bg))) continue;
+      const r = e.getBoundingClientRect();
+      let over = false;
+      for (let a = e, up = 0; a && a !== document.body && up < 8 && !over; a = a.parentElement, up++) {
+        for (const s of a.parentElement ? a.parentElement.children : []) {
+          if (s === a || !shown(s)) continue;
+          // Only a sibling that draws something counts, not an empty layer laid over everything.
+          if (getComputedStyle(s).backgroundColor === "rgba(0, 0, 0, 0)" && !s.textContent.trim() && !s.querySelector("img, svg, canvas")) continue;
+          if (overlap(r, s.getBoundingClientRect()) > r.width * r.height * 0.3) { over = true; break; }
+        }
+      }
+      if (over && !made) { e.style.setProperty("background-color", "var(--wp-solid)", "important"); e.style.setProperty("--wp-made-solid", "1"); }
+      else if (!over && made) {
+        e.style.removeProperty("--wp-made-solid");
+        if (e.style.getPropertyValue("--wp-painted")) e.style.setProperty("background-color", glass, "important");
+        else e.style.removeProperty("background-color");
+      }
     }
   };
   // Panels slide in on clicks: check again soon after the page changes, not only on the timer.
