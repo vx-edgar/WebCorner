@@ -118,7 +118,7 @@
       if (!made && (bg === "rgba(0, 0, 0, 0)" || solid(bg))) continue;
       const r = e.getBoundingClientRect();
       let over = false;
-      for (let a = e, up = 0; a && a !== document.body && up < 8 && !over; a = a.parentElement, up++) {
+      for (let a = e; a && a !== document.body && !over; a = a.parentElement) {
         for (const s of a.parentElement ? a.parentElement.children : []) {
           if (s === a || !shown(s)) continue;
           // Only a sibling that draws something counts, not an empty layer laid over everything.
