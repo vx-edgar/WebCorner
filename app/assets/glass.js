@@ -87,8 +87,10 @@
     try { paintAll(W, H, done); } finally { document.adoptedStyleSheets = before; }
   };
   const paintAll = (W, H, done) => {
-    for (let x = 0.05; x < 1; x += 0.1) for (let y = 0.05; y < 1; y += 0.1) {
-      const stack = document.elementsFromPoint(x * W, y * H);
+    // The rows at 20px from the top and bottom catch thin header and footer bars on tall windows.
+    const ys = [20, ...Array.from({ length: 10 }, (_, i) => (0.05 + i * 0.1) * H), H - 20];
+    for (let x = 0.05; x < 1; x += 0.1) for (const y of ys) {
+      const stack = document.elementsFromPoint(x * W, y);
       for (const e of stack) {
         if (done.has(e) || e === document.documentElement || e === document.body) continue;
         done.add(e);
@@ -101,7 +103,8 @@
         // Chat wallpaper doodles: a picture on a big area.
         if (cs.backgroundImage.startsWith("url(")) e.style.setProperty("background-image", "none", "important");
       }
-      for (const e of stack) if (big(e, W, H)) seeThrough.add(e);
+      // Also thin bars made see-through by the app's glassed variables (a file viewer's top bar).
+      for (const e of stack) if (big(e, W, H) || !solid(getComputedStyle(e).backgroundColor)) seeThrough.add(e);
     }
     // A see-through panel over other content (WhatsApp's Status, Channels or Communities pane sliding
     // over the chat list) shows that content through it. Found by layout, not hit-testing: a big
