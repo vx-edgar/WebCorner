@@ -105,6 +105,8 @@ pub struct Settings {
     pub comms_pill: bool,
     /// The same for every other pad.
     pub pads_pill: bool,
+    /// Apps' own colors for tab, pad and dashboard icons; off = monochrome.
+    pub color_icons: bool,
     pub material: Material,
     pub theme: Theme,
     pub colors: Colors,
@@ -117,7 +119,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
+        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, color_icons: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 

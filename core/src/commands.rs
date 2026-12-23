@@ -74,6 +74,7 @@ pub enum Command {
     SetVerticalTabs { on: bool },
     SetCommsPill { on: bool },
     SetPadsPill { on: bool },
+    SetColorIcons { on: bool },
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
     SetOpacity { percent: u8 },
@@ -176,7 +177,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]

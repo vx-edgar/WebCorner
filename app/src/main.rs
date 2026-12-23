@@ -691,6 +691,7 @@ impl App {
             Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
             Command::SetCommsPill { on } => s.settings.comms_pill = on,
             Command::SetPadsPill { on } => s.settings.pads_pill = on,
+            Command::SetColorIcons { on } => s.settings.color_icons = on,
             Command::SetMaterial { material } => {
                 s.settings.material = material;
                 self.material = material::apply(&self.window, material);
