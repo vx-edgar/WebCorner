@@ -241,7 +241,10 @@ pub fn normalize_url(input: &str) -> Option<String> {
     Some(u.to_string())
 }
 
-/// What the address bar typed: a site address, else a DuckDuckGo search.
+/// Where new tabs start (Edgar, 2026-12-23: Google for new tabs and searches).
+pub const NEW_TAB_URL: &str = "https://www.google.com/";
+
+/// What the address bar typed: a site address, else a Google search.
 pub fn address_to_url(input: &str) -> Option<String> {
     let t = input.trim();
     if t.is_empty() {
@@ -251,7 +254,7 @@ pub fn address_to_url(input: &str) -> Option<String> {
     if let Some(u) = normalize_url(t).filter(|_| looks_like_site) {
         return Some(u);
     }
-    url::Url::parse_with_params("https://duckduckgo.com/", &[("q", t)]).ok().map(|u| u.to_string())
+    url::Url::parse_with_params("https://www.google.com/search", &[("q", t)]).ok().map(|u| u.to_string())
 }
 
 /// After removing index `i` from a list now of length `len`: right neighbour, else left, else none.
@@ -429,8 +432,9 @@ impl Session {
         self.pads.iter_mut().flat_map(|p| p.tabs.iter_mut()).find(|t| t.id == id)
     }
 
+    /// A new pad from what was typed: a site, or words, which become a Google search.
     pub fn add_pad(&mut self, url: &str) -> Option<PadId> {
-        let url = normalize_url(url)?;
+        let url = address_to_url(url)?;
         let host = url::Url::parse(&url).ok()?.host_str()?.to_string();
         let name = host.strip_prefix("www.").unwrap_or(&host).to_string();
         let tab = new_tab_at(url.clone());
@@ -972,6 +976,14 @@ mod tests {
     }
 
     #[test]
+    fn new_pad_from_words_is_a_google_search() {
+        let mut s = Session::default();
+        s.add_pad("cheap flights dubai").unwrap();
+        assert_eq!(s.pads[0].tabs[0].url, "https://www.google.com/search?q=cheap+flights+dubai");
+        assert_eq!(s.pads[0].name, "google.com");
+    }
+
+    #[test]
     fn favorites_are_sites_once() {
         let mut s = Session::default();
         assert!(s.add_favorite("github.com"));
@@ -984,9 +996,9 @@ mod tests {
     fn address_bar_sites_and_searches() {
         assert_eq!(address_to_url("github.com/pulls").as_deref(), Some("https://github.com/pulls"));
         assert_eq!(address_to_url("localhost:3000").as_deref(), Some("https://localhost:3000/"));
-        assert_eq!(address_to_url("rust tao crate").as_deref(), Some("https://duckduckgo.com/?q=rust+tao+crate"));
-        assert_eq!(address_to_url("weather").as_deref(), Some("https://duckduckgo.com/?q=weather"));
-        assert_eq!(address_to_url("javascript:alert(1)").as_deref(), Some("https://duckduckgo.com/?q=javascript%3Aalert%281%29"));
+        assert_eq!(address_to_url("rust tao crate").as_deref(), Some("https://www.google.com/search?q=rust+tao+crate"));
+        assert_eq!(address_to_url("weather").as_deref(), Some("https://www.google.com/search?q=weather"));
+        assert_eq!(address_to_url("javascript:alert(1)").as_deref(), Some("https://www.google.com/search?q=javascript%3Aalert%281%29"));
         assert_eq!(address_to_url("  "), None);
     }
 

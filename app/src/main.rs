@@ -579,9 +579,15 @@ impl App {
                 s.settings.download_dir = Some(dir);
             }
             Command::NewTab { pad } => {
-                if let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| p.home_url.clone()) {
-                    s.new_tab(pad, &home);
-                }
+                // New tabs open Google (Comms keeps its own app), straight into the address bar.
+                let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| if p.comms { p.home_url.clone() } else { session::NEW_TAB_URL.into() }) else { return };
+                s.new_tab(pad, &home);
+                self.sync_tabs();
+                self.refresh_ui();
+                self.mark_dirty();
+                let _ = self.chrome.focus();
+                let _ = self.chrome.evaluate_script("editActiveAddress()");
+                return;
             }
             Command::CloseTab { pad, tab } => {
                 let account = s.pads.iter().find(|p| p.id == pad).and_then(|p| p.tabs.iter().find(|t| t.id == tab)).and_then(|t| t.account);
@@ -611,7 +617,7 @@ impl App {
             }
             Command::NewActiveTab => {
                 let Some(p) = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id)) else { return };
-                let (pad, home) = (p.id, p.home_url.clone());
+                let (pad, home) = (p.id, if p.comms { p.home_url.clone() } else { session::NEW_TAB_URL.into() });
                 s.new_tab(pad, &home);
                 self.sync_tabs();
                 self.refresh_ui();
