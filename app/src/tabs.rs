@@ -430,7 +430,8 @@ fn build_view(
                 // Files the page saved itself (WhatsApp, Telegram, Teams media are made in the page): PDFs
                 // open in a tab, the rest join WebPad's downloads list so they can be found and opened.
                 match path {
-                    Some(path) if ok && is_pdf(&path) => {
+                    // A file made in the page goes to main first: it asks where to save it (Save as).
+                    Some(path) if ok && is_pdf(&path) && !url.starts_with("blob:") && !url.starts_with("data:") => {
                         let _ = p.send_event(UserEvent::OpenPdf(path));
                     }
                     Some(path) => {

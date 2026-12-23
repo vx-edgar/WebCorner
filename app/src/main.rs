@@ -909,7 +909,22 @@ impl App {
                     let _ = v.evaluate_script(&tabs::save_in_page_js(&url));
                 }
             }
-            UserEvent::ViewDownloadDone(url, path, ok) => {
+            UserEvent::ViewDownloadDone(url, mut path, ok) => {
+                // A file the page made itself (WhatsApp, Telegram, Teams): Save as, like their desktop apps.
+                // Cancelled, it stays where it was saved (the download folder).
+                if ok && (url.starts_with("blob:") || url.starts_with("data:")) {
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    if let Some(to) = self.ask_save_path(&name).filter(|to| *to != path) {
+                        // rename fails across drives: copy, then remove the first copy.
+                        if std::fs::rename(&path, &to).is_ok() || std::fs::copy(&path, &to).map(|_| std::fs::remove_file(&path)).is_ok() {
+                            path = to;
+                        }
+                    }
+                    if tabs::is_pdf(&path) {
+                        let _ = self.proxy.send_event(UserEvent::OpenPdf(path));
+                        return;
+                    }
+                }
                 self.downloads.add_done(&url, path, ok);
                 self.refresh_downloads();
                 let _ = self.chrome.evaluate_script("showDownloads()");
