@@ -42,6 +42,22 @@ impl Downloads {
         self.save();
     }
 
+    /// A file the web view downloaded itself, listed as done (or failed) so it shows with the others.
+    pub fn add_done(&mut self, url: &str, path: PathBuf, ok: bool) {
+        let size = std::fs::metadata(&path).map(|m| m.len()).ok();
+        let mut d = Download::new(url, path);
+        d.plan(size, false);
+        if let (Some(s), Some(p)) = (size, d.parts.first_mut()) {
+            p.done = s;
+        }
+        d.status = if ok && size.is_some() { Status::Done } else { Status::Failed };
+        if d.status == Status::Failed {
+            d.error = Some("The page's download didn't finish".into());
+        }
+        self.items.insert(0, item(d, None));
+        self.save();
+    }
+
     fn find(&self, id: DownloadId) -> Option<&Item> {
         self.items.iter().find(|i| i.d.lock().unwrap().id == id)
     }

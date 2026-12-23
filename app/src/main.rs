@@ -50,6 +50,10 @@ pub enum UserEvent {
     DownloadEnded(drift_core::download::DownloadId, bool),
     /// A local PDF to read in a new tab of the current pad.
     OpenPdf(PathBuf),
+    /// A page asked to open its own blob:/data: file in a new window: save it instead.
+    SaveInPage(TabId, String),
+    /// A download the web view saved itself finished (or failed): url, file, ok.
+    ViewDownloadDone(String, PathBuf, bool),
     /// macOS page zoom keys: 1 in, -1 out, 0 reset.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Zoom(TabId, i32),
@@ -307,6 +311,7 @@ impl App {
     }
 
     fn save_now(&mut self) {
+        tabs::set_download_dir(self.session.settings.download_dir.clone());
         if let Err(e) = session::save(&self.session_path, &self.session) {
             eprintln!("webpad: could not save session: {e}");
         }
@@ -898,6 +903,16 @@ impl App {
                     let _ = self.chrome.evaluate_script("openSettings()");
                 }
             }
+            UserEvent::SaveInPage(tab, url) => {
+                if let Some(v) = self.tabs.get(tab) {
+                    let _ = v.evaluate_script(&tabs::save_in_page_js(&url));
+                }
+            }
+            UserEvent::ViewDownloadDone(url, path, ok) => {
+                self.downloads.add_done(&url, path, ok);
+                self.refresh_downloads();
+                let _ = self.chrome.evaluate_script("showDownloads()");
+            }
             UserEvent::OpenPdf(path) => {
                 let Some(pad) = self.session.selected_pad else { return };
                 if self.session.new_pdf_tab(pad, &path).is_some() {
@@ -1098,6 +1113,7 @@ fn main() -> wry::Result<()> {
     };
     let mut session = session;
     session.ensure_comms();
+    tabs::set_download_dir(session.settings.download_dir.clone());
     if session.settings.device_id.is_empty() {
         session.settings.device_id = session::PadId::new_v4().to_string();
     }

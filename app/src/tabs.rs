@@ -101,6 +101,21 @@ pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDr
     }
 }
 
+/// Script that makes the page download `url` (a blob: or data: file of its own) under a name from its type.
+pub fn save_in_page_js(url: &str) -> String {
+    let u = serde_json::Value::from(url);
+    format!(
+        r#"(async () => {{
+  const b = await (await fetch({u})).blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b);
+  a.download = "download." + ((b.type.split("/")[1] || "bin").split(/[;+]/)[0]);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}})()"#
+    )
+}
+
 /// Script that gives `paths` to a page as an HTML drop (dragenter, dragover, drop) at (x, y).
 /// shortcut: files go inline as base64, capped at 100 MB a drop; stream them if bigger drops are needed.
 pub fn drop_js(paths: &[PathBuf], x: i32, y: i32) -> String {
@@ -145,8 +160,22 @@ pub fn let_view_download(url: &str, path: PathBuf) {
     VIEW_DOWNLOADS.with(|m| m.borrow_mut().insert(url.to_string(), path));
 }
 
+thread_local! {
+    /// The folder downloads were last saved to (Settings' download folder), for files a page makes itself.
+    static DOWNLOAD_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    /// Where the web view is saving each of its own downloads, by URL: macOS reports no path when one ends.
+    static SAVING: std::cell::RefCell<HashMap<String, PathBuf>> = Default::default();
+}
+
+pub fn set_download_dir(dir: Option<PathBuf>) {
+    DOWNLOAD_DIR.with(|d| *d.borrow_mut() = dir.filter(|d| d.is_dir()));
+}
+
 fn download_target(url: &str, suggested: &Path) -> Option<PathBuf> {
-    let dir = directories::UserDirs::new()?.download_dir()?.to_path_buf();
+    let dir = DOWNLOAD_DIR.with(|d| d.borrow().clone()).or_else(|| Some(directories::UserDirs::new()?.download_dir()?.to_path_buf()))?;
     Some(drift_core::files::unique_path(&dir, &file_name(url, suggested)))
 }
 
@@ -375,6 +404,12 @@ fn build_view(
             let _ = p_title.send_event(UserEvent::TabTitle(tab, title));
         })
         .with_new_window_req_handler(move |url, features| {
+            if url.starts_with("blob:") || url.starts_with("data:") {
+                // A file made in the page, opened in a new window (some "Download" buttons do this): it
+                // can't load anywhere else, so the page itself saves it as a download.
+                let _ = p_new.send_event(UserEvent::SaveInPage(tab, url));
+                return NewWindowResponse::Deny;
+            }
             if features.size.is_some() {
                 // shortcut: "sized window.open = popup" heuristic, upgrade if a site's sign-in opens as a tab and breaks.
                 // The engine's own popup window keeps the opener link that sign-in flows need.
@@ -390,12 +425,18 @@ fn build_view(
         // (WhatsApp attachments). PDFs dropped on the tab bar or strip still open in a tab.
         .with_download_completed_handler({
             let p = proxy.clone();
-            move |_url, path, ok| {
-                // PDFs a site sends as downloads still get read here: saved to Downloads, then opened in a tab.
-                if let (true, Some(path)) = (ok, path) {
-                    if is_pdf(&path) {
+            move |url, path, ok| {
+                let path = path.or_else(|| SAVING.with(|m| m.borrow_mut().remove(&url))).filter(|p| p.is_file() || !ok);
+                // Files the page saved itself (WhatsApp, Telegram, Teams media are made in the page): PDFs
+                // open in a tab, the rest join WebPad's downloads list so they can be found and opened.
+                match path {
+                    Some(path) if ok && is_pdf(&path) => {
                         let _ = p.send_event(UserEvent::OpenPdf(path));
                     }
+                    Some(path) => {
+                        let _ = p.send_event(UserEvent::ViewDownloadDone(url, path, ok));
+                    }
+                    None => {}
                 }
             }
         })
@@ -403,6 +444,7 @@ fn build_view(
             let p = proxy.clone();
             move |url, path| {
                 if let Some(to) = VIEW_DOWNLOADS.with(|m| m.borrow_mut().remove(&url)) {
+                    SAVING.with(|m| m.borrow_mut().insert(url.clone(), to.clone()));
                     *path = to; // handed back by WebPad's downloader
                     return true;
                 }
@@ -413,6 +455,7 @@ fn build_view(
                 // blob: and data: downloads only exist inside the page: the web view saves them.
                 match download_target(&url, path) {
                     Some(t) => {
+                        SAVING.with(|m| m.borrow_mut().insert(url.clone(), t.clone()));
                         *path = t;
                         true
                     }
