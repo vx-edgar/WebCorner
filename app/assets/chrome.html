@@ -31,11 +31,12 @@
   #bar { position:fixed; top:0; height:var(--bar); display:flex; align-items:center; gap:2px; padding:0 6px; }
   body.right #bar { left:0; right:var(--strip); } body.left #bar { left:var(--strip); right:0; }
   /* Tabs across, pill chosen for this pad: the bar is a floating pill at the bottom, hugging its buttons (wider while typing an address). */
-  body.pill #bar { top:auto; bottom:10px; height:36px; width:fit-content; max-width:calc(100% - var(--strip) - 16px); margin:0 auto;
+  /* zoom 1.25: everything in the pill 1.25x (Edgar); bottom 8px shows as 10px. */
+  body.pill #bar { zoom:1.25; top:auto; bottom:8px; height:36px; width:fit-content; max-width:calc(100% - var(--strip) - 16px); margin:0 auto;
     background:var(--bg2); border:1px solid var(--line); border-radius:18px; padding:0 8px; box-shadow:0 6px 20px #0006; }
   body.pill #tabs { flex:none; overflow:visible; } body.pill .tab { flex:none; } body.pill .tab.pinned.named { max-width:140px; }
   body.pill #bar.editing { width:calc(100% - var(--strip) - 16px); }
-  body.pill #empty { top:0; bottom:56px; }
+  body.pill #empty { top:0; bottom:66px; }
   body.pill #strip { background:none; } /* one colour behind the pill and the strip, no seam where they meet */
   #pads { display:flex; flex-direction:column; align-items:center; gap:10px; overflow-y:auto; flex:1; padding:6px 7px; align-self:stretch; } /* room for the badges */
   .pad { width:38px; height:38px; border-radius:var(--r2); display:flex; align-items:center; justify-content:center;
@@ -951,6 +952,13 @@
     const p = cur();
     $("tabs").replaceChildren(...(p && !S.home ? tabRow(p) : []));
     // The open tab gets the room the other tabs' icons don't need.
+    // The pill is 1.25x, or less in a panel too narrow for it at that size.
+    const bar = $("bar"); bar.style.zoom = "";
+    if (document.body.classList.contains("pill") && !bar.classList.contains("editing")) {
+      bar.style.zoom = 1;
+      const room = innerWidth - parseFloat(getComputedStyle(document.body).getPropertyValue("--strip")) - 16;
+      bar.style.zoom = Math.max(1, Math.min(1.25, room / bar.scrollWidth));
+    }
     // The open tab's name, when longer than the tab: shown twice in a loop that scrolls by (about 30px a second).
     document.querySelectorAll("body:not(.vtabs) .tab.sel > span:not(.badge):not(.fav)").forEach(l => {
       if (l.scrollWidth <= l.clientWidth + 1) return;

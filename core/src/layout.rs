@@ -32,8 +32,8 @@ pub fn pick_monitor(monitors: &[Rect], current: Rect, panel: Rect, primary: Opti
 
 pub const STRIP_W: i32 = 56;
 pub const TABBAR_H: i32 = 44; // room above the tabs for their unread badges
-/// Room for the bottom tab pill: a 36px pill with 10px clear above and below (Edgar asked for more margin).
-pub const PILL_H: i32 = 56;
+/// Room for the bottom tab pill: a 45px pill (36px at 1.25x) with about 10px clear above and below.
+pub const PILL_H: i32 = 66;
 /// Width of the tab column when tabs are vertical, and when it's collapsed to icons.
 pub const TABCOL_W: i32 = 180;
 pub const TABCOL_ICONS_W: i32 = 44;
@@ -164,12 +164,12 @@ mod tests {
     fn layout_puts_strip_on_edge_side() {
         let l = layout(Edge::Right, 480, 1000, 0, true);
         assert_eq!(l.strip, Rect { x: 424, y: 0, w: 56, h: 1000 });
-        assert_eq!(l.tabbar, Rect { x: 0, y: 944, w: 424, h: 56 }, "tabs: a pill at the bottom");
-        assert_eq!(l.content, Rect { x: 5, y: 5, w: 419, h: 939 });
+        assert_eq!(l.tabbar, Rect { x: 0, y: 934, w: 424, h: 66 }, "tabs: a pill at the bottom");
+        assert_eq!(l.content, Rect { x: 5, y: 5, w: 419, h: 929 });
         let l = layout(Edge::BottomLeft, 480, 1000, 0, true);
         assert_eq!(l.strip.x, 0);
-        assert_eq!(l.tabbar, Rect { x: 56, y: 944, w: 424, h: 56 });
-        assert_eq!(l.content, Rect { x: 56, y: 5, w: 419, h: 939 });
+        assert_eq!(l.tabbar, Rect { x: 56, y: 934, w: 424, h: 66 });
+        assert_eq!(l.content, Rect { x: 56, y: 5, w: 419, h: 929 });
         let l = layout(Edge::Right, 480, 1000, 0, false);
         assert_eq!((l.tabbar.y, l.content.y), (0, 44), "other pads: the bar on top");
         assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W, true).content.y, 44, "vertical tabs keep the top bar");
