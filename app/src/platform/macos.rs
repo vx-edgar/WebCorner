@@ -228,6 +228,21 @@ pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
 /// macOS gets the number-key shortcuts from keys.js in each page.
 pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
 
+/// Cmd+C, V, X, A and Z reach a WKWebView only through the app's Edit menu: with no menu, paste and
+/// copy do nothing in pages and boxes. The menu bar stays hidden (Accessory app); the shortcuts work.
+pub fn edit_menu() {
+    use tray_icon::menu::{Menu, PredefinedMenuItem as P, Submenu};
+    let edit = Submenu::with_items("Edit", true, &[&P::undo(None), &P::redo(None), &P::separator(), &P::cut(None), &P::copy(None), &P::paste(None), &P::select_all(None)]);
+    let app = Submenu::with_items("WebPad", true, &[&P::hide(None), &P::quit(None)]);
+    let menu = Menu::new();
+    if let (Ok(edit), Ok(app)) = (edit, app) {
+        if menu.append_items(&[&app, &edit]).is_ok() {
+            menu.init_for_nsapp();
+            std::mem::forget(menu); // NSApp keeps using it for the app's whole life
+        }
+    }
+}
+
 /// WebKit holds pages in apps near 60 fps; only Safari turns that off. Turn off the same WebKit
 /// feature ("PreferPageRenderingUpdatesNear60FPSEnabled") so pages follow 120 Hz ProMotion screens.
 /// shortcut: private WebKit API (fine unsigned, never App Store); if Apple renames it this does nothing.

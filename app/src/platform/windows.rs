@@ -179,6 +179,9 @@ pub fn device_name() -> String {
 /// WebView2 already follows the screen's refresh rate.
 pub fn full_frame_rate(_view: &wry::WebView) {}
 
+/// WebView2 handles Ctrl+C/V itself.
+pub fn edit_menu() {}
+
 pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
     use webview2_com::AcceleratorKeyPressedEventHandler;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};

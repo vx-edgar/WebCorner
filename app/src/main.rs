@@ -1237,6 +1237,7 @@ fn main() -> wry::Result<()> {
     event_loop.run(move |event, target, flow| match event {
         Event::NewEvents(StartCause::Init) => {
             app.tray = tray::install(&app.proxy);
+            platform::edit_menu();
             updates::watch(data_dir().join("updates"), app.proxy.clone());
             *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30));
         }
