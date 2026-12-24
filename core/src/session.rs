@@ -525,6 +525,27 @@ impl Session {
         }
     }
 
+    /// A link a page opened in a new window. From Comms it leaves Comms: a new tab in the pad for
+    /// that site if there is one, else a new pad. Elsewhere it is a new tab in the same pad.
+    pub fn open_link(&mut self, pad: PadId, url: &str) -> Option<TabId> {
+        if !self.pads.iter().any(|p| p.id == pad && p.comms) {
+            return self.new_tab(pad, url);
+        }
+        let url = normalize_url(url)?;
+        let host = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()));
+        let site = self.pads.iter().find(|p| !p.comms && host(&p.home_url).is_some() && host(&p.home_url) == host(&url)).map(|p| p.id);
+        let target = match site {
+            Some(id) => id,
+            None => self.add_pad(&url)?,
+        };
+        self.selected_pad = Some(target);
+        self.home = false;
+        match site {
+            Some(id) => self.new_tab(id, &url),
+            None => self.pad_mut(target)?.selected_tab,
+        }
+    }
+
     pub fn new_tab(&mut self, pad: PadId, url: &str) -> Option<TabId> {
         let url = normalize_url(url)?;
         let p = self.pad_mut(pad)?;
@@ -983,6 +1004,23 @@ mod tests {
         s.add_pad("cheap flights dubai").unwrap();
         assert_eq!(s.pads[0].tabs[0].url, "https://www.google.com/search?q=cheap+flights+dubai");
         assert_eq!(s.pads[0].name, "google.com");
+    }
+
+    #[test]
+    fn comms_links_open_outside_comms() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let comms = s.pads.iter().find(|p| p.comms).unwrap().id;
+        s.open_link(comms, "https://github.com/rust-lang").unwrap();
+        s.open_link(comms, "https://www.github.com/tokio-rs").unwrap();
+        s.open_link(comms, "https://youtube.com/watch?v=1").unwrap();
+        let gh = s.pads.iter().find(|p| p.name == "github.com").unwrap();
+        assert_eq!(gh.tabs.len(), 2);
+        assert!(s.pads.iter().any(|p| p.name == "youtube.com"));
+        assert_eq!(s.pads.iter().find(|p| p.comms).unwrap().tabs.len(), COMMS_APPS.len());
+        let other = gh.id;
+        s.open_link(other, "https://example.com").unwrap();
+        assert_eq!(s.pads.iter().find(|p| p.id == other).unwrap().tabs.len(), 3);
     }
 
     #[test]

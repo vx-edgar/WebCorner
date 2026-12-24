@@ -967,7 +967,7 @@ impl App {
             }
             UserEvent::NewTab(_, url) if url.starts_with("magnet:") => self.add_torrent(&url),
             UserEvent::NewTab(pad, url) => {
-                self.session.new_tab(pad, &url);
+                self.session.open_link(pad, &url);
                 self.sync_tabs();
                 self.refresh_ui();
                 self.mark_dirty();
