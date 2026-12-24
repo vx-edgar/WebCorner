@@ -94,7 +94,7 @@
       for (const e of stack) {
         if (done.has(e) || e === document.documentElement || e === document.body) continue;
         done.add(e);
-        if (e.closest('[role="dialog"], [role="menu"], [role="application"] [role="listbox"], [data-animate-modal-popup], .message-in, .message-out, button, input, textarea')) continue;
+        if (e.closest('[role="dialog"], [role="menu"], [role="application"] [role="listbox"], [data-animate-modal-popup], .message-in, .message-out, button, input, textarea, #side')) continue;
         if (!big(e, W, H)) continue;
         const cs = getComputedStyle(e);
         if (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && solid(cs.backgroundColor) && !e.style.getPropertyValue("--wp-painted")) {
@@ -142,7 +142,10 @@
   // the chat list under it is hidden: nothing left to show through, whatever the panes are built from.
   // shortcut: matches WhatsApp's English titles and its #side / #pane-side ids; recheck if it comes back.
   const drawer = new CSSStyleSheet();
-  drawer.replaceSync(`html.wp-drawer #side, html.wp-drawer #pane-side { visibility: hidden !important; }`);
+  // WhatsApp's chat list and its right-click menus stay solid (Edgar's pick); only the open conversation is glass.
+  drawer.replaceSync(`html.wp-drawer #side, html.wp-drawer #pane-side { visibility: hidden !important; }
+    #side { background-color: var(--wp-solid) !important; }
+    [role="menu"], [role="application"] ul { background-color: var(--wp-solid) !important; }`);
   const DRAWERS = new Set(["Status", "Channels", "Communities"]);
   const drawers = () => {
     if (!/whatsapp\.com$/.test(host)) return;
