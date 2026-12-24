@@ -926,6 +926,13 @@ impl App {
                 self.save_now();
                 *flow = ControlFlow::Exit;
             }
+            UserEvent::Tray(tray::TrayAction::Restart) => {
+                self.save_now(); // the new one opens where this one leaves off
+                match updates::relaunch() {
+                    Ok(()) => *flow = ControlFlow::Exit,
+                    Err(e) => eprintln!("webpad: could not restart: {e}"),
+                }
+            }
             UserEvent::Tray(a) => {
                 let now = self.now_ms();
                 self.reveal.show_now(now);

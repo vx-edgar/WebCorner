@@ -50,6 +50,27 @@ pub fn install(dir: PathBuf, url: String, proxy: EventLoopProxy<UserEvent>) {
     });
 }
 
+/// Start WebPad again a moment after this one quits (tray menu's Restart).
+pub fn relaunch() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let c = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd")
+            .raw_arg(format!("/C ping -n 2 127.0.0.1 >nul & start \"\" \"{}\"", exe.display()))
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+    };
+    #[cfg(not(windows))]
+    let c = {
+        // macOS: reopen the .app (so it starts as an app, not a bare binary); elsewhere the binary itself.
+        let app = exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app"));
+        let (script, arg) = match app { Some(a) => ("sleep 1; open \"$1\"", a.to_path_buf()), None => ("sleep 1; \"$1\" &", exe.clone()) };
+        std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(arg).spawn()
+    };
+    c.map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg(windows)]
 fn hand_over(setup: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;

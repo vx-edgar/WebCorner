@@ -6,6 +6,7 @@ use tao::event_loop::EventLoopProxy;
 pub enum TrayAction {
     Show,
     Settings,
+    Restart,
     Quit,
 }
 
@@ -21,8 +22,9 @@ pub fn install(proxy: &EventLoopProxy<UserEvent>) -> Option<Tray> {
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     let menu = Menu::new();
     let (show, settings, quit) = (MenuItem::new("Show WebPad", true, None), MenuItem::new("Settings…", true, None), MenuItem::new("Quit WebPad", true, None));
-    menu.append_items(&[&show, &settings, &PredefinedMenuItem::separator(), &quit]).ok()?;
-    let ids = [(show.id().clone(), TrayAction::Show), (settings.id().clone(), TrayAction::Settings), (quit.id().clone(), TrayAction::Quit)];
+    let restart = MenuItem::new("Restart WebPad", true, None);
+    menu.append_items(&[&show, &settings, &PredefinedMenuItem::separator(), &restart, &quit]).ok()?;
+    let ids = [(show.id().clone(), TrayAction::Show), (settings.id().clone(), TrayAction::Settings), (restart.id().clone(), TrayAction::Restart), (quit.id().clone(), TrayAction::Quit)];
     let p = proxy.clone();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         if let Some((_, a)) = ids.iter().find(|(id, _)| *id == e.id) {
