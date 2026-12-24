@@ -268,8 +268,16 @@ pub fn full_frame_rate(view: &wry::WebView) {
         let Some(features) = features.as_ref() else { return };
         for f in features.iter() {
             let key: *mut NSString = msg_send![&*f, key];
-            if key.as_ref().is_some_and(|k| k.to_string() == "PreferPageRenderingUpdatesNear60FPSEnabled") {
-                let _: () = msg_send![prefs, _setEnabled: Bool::NO, forFeature: &*f];
+            match key.as_ref().map(|k| k.to_string()).as_deref() {
+                Some("PreferPageRenderingUpdatesNear60FPSEnabled") => {
+                    let _: () = msg_send![prefs, _setEnabled: Bool::NO, forFeature: &*f];
+                }
+                // WebKit's own PDF viewer for PDFs inside a page (WhatsApp's file viewer shows "Couldn't
+                // open" without it). shortcut: guess from WebKit's feature list, check on a real Mac.
+                Some("UnifiedPDFEnabled") => {
+                    let _: () = msg_send![prefs, _setEnabled: Bool::YES, forFeature: &*f];
+                }
+                _ => {}
             }
         }
     }
