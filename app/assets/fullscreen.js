@@ -15,7 +15,7 @@
   let fs = null;
   const css = new CSSStyleSheet();
   css.replaceSync(`.wp-fs { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important;
-    max-height: none !important; margin: 0 !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; transform: none !important; }
+    max-height: none !important; margin: 0 !important; border: 0 !important; z-index: 2147483647 !important; background-color: #000 !important; transform: none !important; }
     video.wp-fs { object-fit: contain !important; } html.wp-fs-on, html.wp-fs-on body { overflow: hidden !important; }`);
   const fire = el => { for (const t of ["fullscreenchange", "webkitfullscreenchange"]) el.dispatchEvent(new Event(t, { bubbles: true, composed: true })); };
   const enter = el => {
