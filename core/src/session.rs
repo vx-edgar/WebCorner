@@ -534,21 +534,24 @@ impl Session {
         if !self.pads.iter().any(|p| p.id == pad && p.comms) {
             return self.new_tab(pad, url);
         }
-        let target = match self.pads.iter().rev().find(|p| p.links) {
+        let target = self.links_pad();
+        self.new_tab(target, url)
+    }
+
+    /// The pad WebPad made for things opened from Comms (the last one still open, else a new one), selected.
+    pub fn links_pad(&mut self) -> PadId {
+        let id = match self.pads.iter().rev().find(|p| p.links) {
             Some(p) => p.id,
             None => {
-                let id = self.add_pad(url)?;
-                let p = self.pad_mut(id)?;
-                p.links = true;
-                p.name = "Links".into();
-                p.tabs.clear(); // the tab is added below like every later link
-                p.selected_tab = None;
+                let pad = Pad { id: uuid::Uuid::new_v4(), name: "Links".into(), links: true, home_url: NEW_TAB_URL.into(), ..Pad::default() };
+                let id = pad.id;
+                self.pads.push(pad);
                 id
             }
         };
-        self.selected_pad = Some(target);
+        self.selected_pad = Some(id);
         self.home = false;
-        self.new_tab(target, url)
+        id
     }
 
     pub fn new_tab(&mut self, pad: PadId, url: &str) -> Option<TabId> {

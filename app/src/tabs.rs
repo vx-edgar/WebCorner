@@ -315,6 +315,8 @@ fn build_view(
     colors_js: &str,
 ) -> wry::Result<WebView> {
     let (p_ipc, p_load, p_title, p_new) = (proxy.clone(), proxy.clone(), proxy.clone(), proxy.clone());
+    let view_pdf = std::rc::Rc::new(std::cell::Cell::new(false));
+    let view_ipc = view_pdf.clone();
     let notify_js = include_str!("../assets/notify.js").replace("__driftNotify__", if pad.notifications { "true" } else { "false" });
     let shields = pad.shields;
     let comms = pad.comms;
@@ -382,7 +384,12 @@ fn build_view(
         .with_initialization_script(notify_js)
         .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
         .with_initialization_script(if comms { include_str!("../assets/fb-messages.js") } else { "" })
+        .with_initialization_script(if comms { include_str!("../assets/wa-pdf.js") } else { "" })
         .with_ipc_handler(move |req| {
+            if req.body() == r#"{"viewPdf":1}"# {
+                view_ipc.set(true); // the next PDF this page saves opens in a tab, no Save as
+                return;
+            }
             // Pages may only send the number-key shortcuts, never other panel commands.
             let key = matches!(commands::parse(req.body()), Some(Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. }));
             if key {
@@ -440,7 +447,7 @@ fn build_view(
                 // open in a tab, the rest join WebPad's downloads list so they can be found and opened.
                 match path {
                     // A file made in the page goes to main first: it asks where to save it (Save as).
-                    Some(path) if ok && is_pdf(&path) && !url.starts_with("blob:") && !url.starts_with("data:") => {
+                    Some(path) if ok && is_pdf(&path) && (view_pdf.take() || !(url.starts_with("blob:") || url.starts_with("data:"))) => {
                         let _ = p.send_event(UserEvent::OpenPdf(path));
                     }
                     Some(path) => {

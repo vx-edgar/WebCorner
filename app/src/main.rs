@@ -939,7 +939,11 @@ impl App {
                 let _ = self.chrome.evaluate_script("showDownloads()");
             }
             UserEvent::OpenPdf(path) => {
-                let Some(pad) = self.session.selected_pad else { return };
+                let Some(mut pad) = self.session.selected_pad else { return };
+                // From Comms (a PDF a chat couldn't show): into the Links pad, not among the messengers.
+                if self.session.pads.iter().any(|p| p.id == pad && p.comms) {
+                    pad = self.session.links_pad();
+                }
                 if self.session.new_pdf_tab(pad, &path).is_some() {
                     let now = self.now_ms();
                     self.reveal.show_now(now);
