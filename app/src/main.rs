@@ -125,6 +125,8 @@ pub struct App {
     /// What this computer last wrote as its place (`sync::device_fingerprint`), and the other computers' places as JSON for the UI.
     device_last: String,
     devices_json: String,
+    /// When the Messenger tab was last sent back from the feed: once in 10 s, so a redirect can't loop.
+    bounced: Option<Instant>,
     /// Kept alive for as long as the icon should stay in the tray.
     tray: Option<tray::Tray>,
     /// The newer release found, if any: version and installer URL.
@@ -961,7 +963,13 @@ impl App {
             }
             UserEvent::ContentRules(chunks) => platform::compile_rules(chunks),
             UserEvent::TabUrl(tab, url) => {
-                self.session.set_tab_url(tab, &url);
+                let quiet = self.bounced.is_none_or(|t| t.elapsed() > Duration::from_secs(10));
+                if let Some(back) = self.session.page_url(tab, &url).filter(|_| quiet) {
+                    self.bounced = Some(Instant::now());
+                    if let Some(v) = self.tabs.get(tab) {
+                        let _ = v.load_url(&back);
+                    }
+                }
                 self.refresh_ui();
                 self.mark_dirty();
             }
@@ -1238,6 +1246,7 @@ fn main() -> wry::Result<()> {
         last_sync_check: Instant::now(),
         device_last: String::new(),
         devices_json: "[]".into(),
+        bounced: None,
         tray: None,
         update: None,
     };

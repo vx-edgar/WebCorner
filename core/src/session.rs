@@ -688,6 +688,21 @@ impl Session {
         }
     }
 
+    /// The address a page moved to. Comms' Messenger tab keeps its chats: Facebook pages it wanders to
+    /// aren't saved, and Facebook's feed sends it back to the last chat (returned, to load).
+    pub fn page_url(&mut self, tab: TabId, url: &str) -> Option<String> {
+        let fb = |u: &str| url::Url::parse(u).ok().filter(|u| u.host_str().is_some_and(|h| h == "facebook.com" || h.ends_with(".facebook.com")));
+        let msgs = |u: &str| fb(u).is_some_and(|u| u.path().starts_with("/messages"));
+        let in_comms = self.pads.iter().any(|p| p.comms && p.tabs.iter().any(|t| t.id == tab));
+        let old = self.tab_mut(tab).map(|t| t.url.clone())?;
+        if in_comms && msgs(&old) && fb(url).is_some() && !msgs(url) {
+            let feed = fb(url).is_some_and(|u| matches!(u.path(), "/" | "/home.php"));
+            return feed.then_some(old);
+        }
+        self.set_tab_url(tab, url);
+        None
+    }
+
     pub fn set_tab_title(&mut self, tab: TabId, title: &str) {
         if let Some(t) = self.tab_mut(tab) {
             t.title = title.to_string();
@@ -1036,6 +1051,21 @@ mod tests {
         // Not from Comms: same pad.
         s.open_link(mine, "https://example.com").unwrap();
         assert_eq!(s.pads.iter().find(|p| p.id == mine).unwrap().tabs.len(), 2);
+    }
+
+    #[test]
+    fn messenger_tab_keeps_its_chat() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let c = s.pads.iter().find(|p| p.comms).unwrap();
+        let m = c.tabs.iter().find(|t| t.url == COMMS_APPS[1]).unwrap().id;
+        let f = c.tabs.iter().find(|t| t.url == COMMS_APPS[2]).unwrap().id;
+        assert_eq!(s.page_url(m, "https://www.facebook.com/messages/t/123"), None);
+        assert_eq!(s.page_url(m, "https://www.facebook.com/"), Some("https://www.facebook.com/messages/t/123".into()));
+        assert_eq!(s.page_url(m, "https://www.facebook.com/someone"), None);
+        assert_eq!(s.tab_mut(m).unwrap().url, "https://www.facebook.com/messages/t/123");
+        assert_eq!(s.page_url(f, "https://www.facebook.com/someone"), None);
+        assert_eq!(s.tab_mut(f).unwrap().url, "https://www.facebook.com/someone");
     }
 
     #[test]
