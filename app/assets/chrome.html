@@ -37,6 +37,10 @@
   body.pill #tabs { flex:none; overflow:visible; } body.pill .tab { flex:none; } body.pill .tab.pinned.named { max-width:140px; }
   body.pill #bar.editing { width:calc(100% - var(--strip) - 16px); }
   body.pill #empty { top:0; bottom:76px; }
+  /* Tighter inside the pill, so it can grow even in a narrow panel (Edgar). */
+  body.pill #bar { gap:0; padding:0 10px; } body.pill #bar .icon { width:24px; flex:none; } body.pill #tabs { gap:4px; }
+  body.pill:not(.vtabs) .tab:not(.sel) { min-width:32px; } body.pill:not(.vtabs) .tab:not(.sel):not(.named) { width:32px; max-width:32px; }
+  body.pill .tab.pinned.sel:not(.named) { padding:0 7px; }
   body.pill #strip { background:none; } /* one colour behind the pill and the strip, no seam where they meet */
   #pads { display:flex; flex-direction:column; align-items:center; gap:10px; overflow-y:auto; flex:1; padding:6px 7px; align-self:stretch; } /* room for the badges */
   .pad { width:38px; height:38px; border-radius:var(--r2); display:flex; align-items:center; justify-content:center;
