@@ -137,13 +137,31 @@
       }
     }
   };
+  // WhatsApp's Status, Channels and Communities panes slide over the chat list with no background of
+  // their own, so the chats showed through. While one is open (its title is on screen, on the left),
+  // the chat list under it is hidden: nothing left to show through, whatever the panes are built from.
+  // shortcut: matches WhatsApp's English titles and its #side / #pane-side ids; recheck if it comes back.
+  const drawer = new CSSStyleSheet();
+  drawer.replaceSync(`html.wp-drawer #side, html.wp-drawer #pane-side { visibility: hidden !important; }`);
+  const DRAWERS = new Set(["Status", "Channels", "Communities"]);
+  const drawers = () => {
+    if (!/whatsapp\.com$/.test(host)) return;
+    const open = [...document.querySelectorAll("h1, h2, header span[title]")].some(h => {
+      if (!DRAWERS.has(h.textContent.trim())) return false;
+      const r = h.getBoundingClientRect();
+      return r.width > 0 && r.left < innerWidth / 2 && (!h.checkVisibility || h.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+    });
+    document.documentElement.classList.toggle("wp-drawer", open);
+    if (!document.adoptedStyleSheets.includes(drawer)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, drawer];
+  };
   // Panels slide in on clicks: check again soon after the page changes, not only on the timer.
   let soon = 0;
-  new MutationObserver(() => { if (!soon) soon = setTimeout(() => { soon = 0; paint(); }, 250); })
+  new MutationObserver(() => { if (!soon) soon = setTimeout(() => { soon = 0; paint(); drawers(); }, 250); })
     .observe(document, { childList: true, subtree: true });
   let seen = -1;
   const refresh = () => {
     paint();
+    drawers();
     const g = guess();
     if (g.count !== seen) { seen = g.count; found.replaceSync(g.css); }
     put();
