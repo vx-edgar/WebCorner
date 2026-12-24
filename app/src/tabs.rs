@@ -11,6 +11,8 @@ use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebView,
 
 pub struct Tabs {
     views: HashMap<TabId, WebView>,
+    /// Where each shown view sits in the window (macOS drops arrive in window coordinates).
+    rects: HashMap<TabId, Rect>,
     /// A menu or Settings is open in the chrome: pages stay hidden so they don't cover it.
     menu_open: bool,
 }
@@ -142,9 +144,12 @@ pub fn drop_js(paths: &[PathBuf], x: i32, y: i32) -> String {
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     dt.items.add(new File([u], name, {{ type }}));
   }}
-  const el = document.elementFromPoint({x}, {y}) || document.body;
-  for (const t of ["dragenter", "dragover", "drop"])
-    el.dispatchEvent(new DragEvent(t, {{ bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: {x}, clientY: {y} }}));
+  const at = () => document.elementFromPoint({x}, {y}) || document.body;
+  const fire = (el, t) => el.dispatchEvent(new DragEvent(t, {{ bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: {x}, clientY: {y} }}));
+  const el = at();
+  fire(el, "dragenter"); fire(el, "dragover");
+  // Pages like WhatsApp show a drop zone on dragenter and take the drop there: let it appear first.
+  setTimeout(() => {{ const z = at(); if (z !== el) {{ fire(z, "dragenter"); fire(z, "dragover"); }} fire(z, "drop"); }}, 200);
 }})()"#,
         files = serde_json::Value::from(files)
     )
@@ -193,8 +198,18 @@ fn file_name(url: &str, suggested: &Path) -> String {
 }
 
 impl Tabs {
+    /// The drop point inside `tab`'s page. wry gives macOS drops in window points, from the window's left
+    /// and measured down from the page's own height, so a page below the window's top or right of its
+    /// left edge got them off by its offset.
+    pub fn page_point(&self, tab: TabId, (x, y): (i32, i32), win_h: i32) -> (i32, i32) {
+        match self.rects.get(&tab) {
+            Some(r) if cfg!(target_os = "macos") => (x - r.x, y + win_h - r.y - r.h),
+            _ => (x, y),
+        }
+    }
+
     pub fn new() -> Self {
-        Tabs { views: HashMap::new(), menu_open: false }
+        Tabs { views: HashMap::new(), rects: HashMap::new(), menu_open: false }
     }
 
     #[cfg(windows)]
@@ -258,6 +273,7 @@ impl Tabs {
         for (id, v) in &self.views {
             let at = shown.get(id);
             if let Some(r) = at {
+                self.rects.insert(*id, *r);
                 let _ = v.set_bounds(crate::units::bounds(*r));
                 crate::platform::round_view(v, r.w, r.h, radius);
             }

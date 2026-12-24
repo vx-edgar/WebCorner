@@ -84,7 +84,40 @@
     seeThrough = new Set();
     const before = [...document.adoptedStyleSheets]; // a copy: the property is a live array
     document.adoptedStyleSheets = [...before, hits];
-    try { paintAll(W, H, done); } finally { document.adoptedStyleSheets = before; }
+    try { paintAll(W, H, done); overSide(); } finally { document.adoptedStyleSheets = before; }
+  };
+  // WhatsApp: anything big laid over the chat list or the open chat (Status, Channels, Communities,
+  // Settings...) turns solid, whatever it is called or built from, so what's under it never shows
+  // through. Only the conversation itself, bubbles and dialogs keep their own look. Each area's last
+  // place is kept for when WhatsApp hides it under the pane.
+  const boxes = {}; let overs = new Set();
+  const overSide = () => {
+    if (!/whatsapp\.com$/.test(host)) return;
+    const now = new Set();
+    for (const id of ["side", "main"]) {
+      const el = document.getElementById(id);
+      if (el && el.offsetWidth) boxes[id] = el.getBoundingClientRect();
+      const r = boxes[id]; if (!r) continue;
+      const area = r.width * r.height;
+      for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.15, 0.5, 0.85])
+        for (const e of document.elementsFromPoint(r.left + fx * r.width, r.top + fy * r.height)) {
+          if (e === document.documentElement || e === document.body) continue;
+          if (el && (e === el || el.contains(e))) break; // reached the area itself: the rest is under it
+          if (["side", "main"].some(k => { const o = document.getElementById(k); return o && e.contains(o); })) continue;
+          if (e.closest('[role="dialog"], [role="menu"], [role="application"] ul')) continue;
+          // Not an empty or invisible layer laid over everything (WhatsApp keeps some for drops and toasts).
+          if (!e.textContent.trim() && !e.querySelector("img, svg, canvas, video")) continue;
+          if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          const b = e.getBoundingClientRect();
+          if (b.width * b.height >= area * 0.3) now.add(e);
+        }
+    }
+    for (const e of now) if (!e.style.getPropertyValue("--wp-over")) { e.style.setProperty("background-color", "var(--wp-solid)", "important"); e.style.setProperty("--wp-over", "1"); }
+    for (const e of overs) if (!now.has(e)) {
+      e.style.removeProperty("--wp-over");
+      if (e.style.getPropertyValue("--wp-painted")) e.style.setProperty("background-color", glass, "important"); else e.style.removeProperty("background-color");
+    }
+    overs = now;
   };
   const paintAll = (W, H, done) => {
     // The rows at 20px from the top and bottom catch thin header and footer bars on tall windows.
@@ -97,7 +130,7 @@
         if (e.closest('[role="dialog"], [role="menu"], [role="application"] [role="listbox"], [data-animate-modal-popup], .message-in, .message-out, button, input, textarea, #side')) continue;
         if (!big(e, W, H)) continue;
         const cs = getComputedStyle(e);
-        if (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && solid(cs.backgroundColor) && !e.style.getPropertyValue("--wp-painted")) {
+        if (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && solid(cs.backgroundColor) && !e.style.getPropertyValue("--wp-painted") && !e.style.getPropertyValue("--wp-over")) {
           e.style.setProperty("background-color", glass, "important"); e.style.setProperty("--wp-painted", "1");
         }
         // Chat wallpaper doodles: a picture on a big area.

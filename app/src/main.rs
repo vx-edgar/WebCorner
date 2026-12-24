@@ -979,6 +979,7 @@ impl App {
             }
             UserEvent::PopupOpened => platform::raise_popups(),
             UserEvent::PageDrop(tab, paths, (x, y)) => {
+                let (x, y) = self.tabs.page_point(tab, (x, y), self.win.1);
                 if let Some(v) = self.tabs.get(tab) {
                     let _ = v.evaluate_script(&tabs::drop_js(&paths, x, y));
                 }
