@@ -168,6 +168,8 @@ pub struct Pad {
     /// Pinned pad: the tabs it had when pinned, with their addresses then. Those tabs can't be closed,
     /// and opening the pad brings them all back (woken, or re-made if gone). Empty = not pinned.
     pub pinned_tabs: Vec<(TabId, String)>,
+    /// Made by WebPad for links opened from Comms; later links join it.
+    pub links: bool,
 }
 
 impl Default for Pad {
@@ -186,6 +188,7 @@ impl Default for Pad {
             split_sizes: Vec::new(),
             facebook_split: false,
             pinned_tabs: Vec::new(),
+            links: false,
         }
     }
 }
@@ -525,25 +528,27 @@ impl Session {
         }
     }
 
-    /// A link a page opened in a new window. From Comms it leaves Comms: a new tab in the pad for
-    /// that site if there is one, else a new pad. Elsewhere it is a new tab in the same pad.
+    /// A link a page opened in a new window. From Comms it leaves Comms: a new tab in the pad WebPad
+    /// made for Comms links (the last one still open), else a new such pad. Elsewhere: same pad.
     pub fn open_link(&mut self, pad: PadId, url: &str) -> Option<TabId> {
         if !self.pads.iter().any(|p| p.id == pad && p.comms) {
             return self.new_tab(pad, url);
         }
-        let url = normalize_url(url)?;
-        let host = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()));
-        let site = self.pads.iter().find(|p| !p.comms && host(&p.home_url).is_some() && host(&p.home_url) == host(&url)).map(|p| p.id);
-        let target = match site {
-            Some(id) => id,
-            None => self.add_pad(&url)?,
+        let target = match self.pads.iter().rev().find(|p| p.links) {
+            Some(p) => p.id,
+            None => {
+                let id = self.add_pad(url)?;
+                let p = self.pad_mut(id)?;
+                p.links = true;
+                p.name = "Links".into();
+                p.tabs.clear(); // the tab is added below like every later link
+                p.selected_tab = None;
+                id
+            }
         };
         self.selected_pad = Some(target);
         self.home = false;
-        match site {
-            Some(id) => self.new_tab(id, &url),
-            None => self.pad_mut(target)?.selected_tab,
-        }
+        self.new_tab(target, url)
     }
 
     pub fn new_tab(&mut self, pad: PadId, url: &str) -> Option<TabId> {
@@ -1011,16 +1016,23 @@ mod tests {
         let mut s = Session::default();
         s.ensure_comms();
         let comms = s.pads.iter().find(|p| p.comms).unwrap().id;
+        let mine = s.add_pad("github.com").unwrap();
         s.open_link(comms, "https://github.com/rust-lang").unwrap();
-        s.open_link(comms, "https://www.github.com/tokio-rs").unwrap();
         s.open_link(comms, "https://youtube.com/watch?v=1").unwrap();
-        let gh = s.pads.iter().find(|p| p.name == "github.com").unwrap();
-        assert_eq!(gh.tabs.len(), 2);
-        assert!(s.pads.iter().any(|p| p.name == "youtube.com"));
+        let links: Vec<_> = s.pads.iter().filter(|p| p.links).collect();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].tabs.len(), 2);
+        assert_eq!(s.selected_pad, Some(links[0].id));
+        assert_eq!(s.pads.iter().find(|p| p.id == mine).unwrap().tabs.len(), 1);
         assert_eq!(s.pads.iter().find(|p| p.comms).unwrap().tabs.len(), COMMS_APPS.len());
-        let other = gh.id;
-        s.open_link(other, "https://example.com").unwrap();
-        assert_eq!(s.pads.iter().find(|p| p.id == other).unwrap().tabs.len(), 3);
+        // Links pad closed: the next link makes a new one.
+        let l = links[0].id;
+        s.remove_pad(l);
+        s.open_link(comms, "https://example.com").unwrap();
+        assert_eq!(s.pads.iter().filter(|p| p.links).map(|p| p.tabs.len()).collect::<Vec<_>>(), vec![1]);
+        // Not from Comms: same pad.
+        s.open_link(mine, "https://example.com").unwrap();
+        assert_eq!(s.pads.iter().find(|p| p.id == mine).unwrap().tabs.len(), 2);
     }
 
     #[test]
