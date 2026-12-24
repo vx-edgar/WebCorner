@@ -287,7 +287,7 @@
   <div class="hupd"></div><hr>
   <button id="quit">Quit</button>
 </div>
-<div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div></div>
+<div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div><hr><button id="dlpage">All downloads…</button></div>
 <div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="pinpad">Pin pad</button><button id="rmpad">Remove pad</button></div>
 <div id="dividers"></div>
 <div class="menu" id="vidmenu"></div>
@@ -901,7 +901,9 @@
     if (keep) { inp.focus(); inp.setSelectionRange(keep.length, keep.length); }
   }
   window.showDownloads = () => { if (!$("dlmenu").classList.contains("open")) openMenu($("dlmenu"), $("dl")); };
-  $("dl").onclick = () => { closeMenus(); send({ cmd: "show_downloads" }); };
+  // The strip's Download button: the quick list over the page; the full Downloads page is one click further.
+  $("dl").onclick = () => { if ($("dlmenu").classList.contains("open")) closeMenus(); else { closeMenus(); showDownloads(); } };
+  $("dlpage").onclick = () => { closeMenus(); send({ cmd: "show_downloads" }); };
   $("savepdf").onclick = () => send({ cmd: "save_pdf" });
   // Video: yt-dlp looks the page up in the app, then videoFormats() lists the qualities to pick from.
   let vidUrl = null;
