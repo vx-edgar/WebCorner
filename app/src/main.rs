@@ -652,10 +652,7 @@ impl App {
                 }
                 s.reopen_closed_tab();
             }
-            Command::CloseActiveTab => {
-                let Some((pad, tab)) = s.active_tab() else { return };
-                s.close_tab(pad, tab);
-            }
+            Command::CloseActiveTab => s.close_active_tab(),
             Command::SelectPadIndex { n } => {
                 let Some(i) = commands::nth_index(n, s.pads.len()) else { return };
                 let pad = s.pads[i].id;

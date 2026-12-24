@@ -403,8 +403,11 @@ fn build_view(
                 view_ipc.set(true); // the next PDF this page saves opens in a tab, no Save as
                 return;
             }
-            // Pages may only send the number-key shortcuts, never other panel commands.
-            let key = matches!(commands::parse(req.body()), Some(Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. }));
+            // Pages may only send the keyboard shortcuts (keys.js on macOS), never other panel commands.
+            let key = matches!(
+                commands::parse(req.body()),
+                Some(Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. } | Command::CloseActiveTab | Command::NewActiveTab | Command::HibernateActiveTab | Command::ReopenClosedTab)
+            );
             if key {
                 let _ = p_ipc.send_event(UserEvent::Ipc(req.body().clone()));
             } else if let Some(b) = crate::editing_message(req.body()) {

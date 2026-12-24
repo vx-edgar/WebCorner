@@ -595,6 +595,20 @@ impl Session {
         }
     }
 
+    /// Cmd/Ctrl+W. Comms' messenger tabs stay; the Links pad goes once its last tab closes, back to Comms.
+    pub fn close_active_tab(&mut self) {
+        let Some((pad, tab)) = self.active_tab() else { return };
+        let Some(p) = self.pads.iter().find(|p| p.id == pad) else { return };
+        if p.comms || p.tabs.iter().any(|t| t.id == tab && t.pinned) {
+            return;
+        }
+        self.close_tab(pad, tab);
+        if self.pads.iter().any(|p| p.id == pad && p.links && p.tabs.is_empty()) {
+            self.remove_pad(pad);
+            self.selected_pad = self.pads.iter().find(|p| p.comms).map(|p| p.id).or(self.selected_pad);
+        }
+    }
+
     /// Ctrl+Z: the last closed tab comes back where it was, selected.
     pub fn reopen_closed_tab(&mut self) -> Option<TabId> {
         while let Some((pad, i, t)) = self.closed.pop() {
@@ -1066,6 +1080,24 @@ mod tests {
         assert_eq!(s.tab_mut(m).unwrap().url, "https://www.facebook.com/messages/t/123");
         assert_eq!(s.page_url(f, "https://www.facebook.com/someone"), None);
         assert_eq!(s.tab_mut(f).unwrap().url, "https://www.facebook.com/someone");
+    }
+
+    #[test]
+    fn close_active_tab_spares_comms_and_ends_links() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let comms = s.pads.iter().find(|p| p.comms).unwrap().id;
+        s.select_pad(comms);
+        let n = s.pads[0].tabs.len();
+        s.close_active_tab();
+        assert_eq!(s.pads.iter().find(|p| p.comms).unwrap().tabs.len(), n);
+        s.open_link(comms, "https://a.com/").unwrap();
+        s.open_link(comms, "https://b.com/").unwrap();
+        s.close_active_tab();
+        assert!(s.pads.iter().any(|p| p.links));
+        s.close_active_tab();
+        assert!(!s.pads.iter().any(|p| p.links));
+        assert_eq!(s.selected_pad, Some(comms));
     }
 
     #[test]
