@@ -209,6 +209,8 @@
   #dl.on { color:var(--acc); } #dl.sel { background:var(--surf); border-radius:var(--r2); }
   /* Settings sections: a small heading over a hairline. */
   .menu .ssec { margin:10px 2px 2px; padding:8px 8px 2px; border-top:1px solid var(--surf2); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--acc); }
+  .hupd { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; }
+  .hupd button { width:auto; padding:5px 10px; border-radius:8px; background:var(--surf2); }
   .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
   #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
   .menu #spots button { text-align:center; padding:5px 0; background:var(--surf); }
@@ -280,7 +282,9 @@
   <button id="sync">Sync with my other computers…</button>
   <div class="lbl" id="devlbl">This computer's name (Enter to save)</div>
   <input id="devname" placeholder="e.g. MacBook" spellcheck="false" aria-label="This computer's name" maxlength="40">
-  <button id="nosync">Stop syncing</button><hr>
+  <button id="nosync">Stop syncing</button>
+  <div class="ssec">About</div>
+  <div class="hupd"></div><hr>
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div></div>
@@ -360,9 +364,21 @@
     m.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
   };
   // A newer WebPad: the strip shows an update button until it's clicked.
-  window.showUpdate = v => { $("upd").style.display = "flex"; $("upd").disabled = false; $("upd").title = `Update to WebPad ${v}`; };
+  window.showUpdate = v => { UPD.state = "found"; UPD.ver = v; renderUpd(); $("upd").style.display = "flex"; $("upd").disabled = false; $("upd").title = `Update to WebPad ${v}`; };
   window.updateFailed = e => { $("upd").disabled = false; $("upd").classList.remove("busy"); $("upd").title = `Update failed (${e}). Click to try again.`; };
   $("upd").onclick = () => { $("upd").disabled = true; $("upd").classList.add("busy"); $("upd").title = "Downloading the update…"; send({ cmd: "install_update" }); };
+  // Check for updates, with the running version: on Home and in Settings.
+  const UPD = { state: "idle", ver: "" };
+  const updText = () => ({ checking: "Checking…", none: "Up to date", found: `Install WebPad ${UPD.ver}`, failed: "Couldn't check. Try again" })[UPD.state] || "Check for updates";
+  function updRow() {
+    const r = el("div", "hupd"), b = el("button", "", updText());
+    r.append(el("span", "dsub", `WebPad ${S.version || ""}`), b);
+    b.disabled = UPD.state === "checking";
+    b.onclick = () => { if (UPD.state === "found") { $("upd").click(); return; } UPD.state = "checking"; renderUpd(); send({ cmd: "check_updates" }); };
+    return r;
+  }
+  const renderUpd = () => document.querySelectorAll(".hupd").forEach(r => r.replaceWith(updRow()));
+  window.updateChecked = err => { UPD.state = err ? "failed" : "none"; renderUpd(); };
   window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => { send({ cmd: "set_edge", edge: b.dataset.edge }); closeMenus(); });
@@ -778,6 +794,7 @@
       if (p.unread) r.append(el("span", "badge", p.unread > 99 ? "99+" : p.unread));
       col.append(r);
     }
+    col.append(updRow());
     $("empty").replaceChildren(col);
   }
 
@@ -987,6 +1004,7 @@
     $("cpill").className = S.comms_pill !== false ? "chk" : "";
     $("ppill").className = S.pads_pill ? "chk" : "";
     $("coloricons").className = S.color_icons ? "chk" : "";
+    renderUpd();
     $("login").className = S.open_at_login ? "chk" : "";
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";

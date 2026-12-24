@@ -70,6 +70,8 @@ pub enum UserEvent {
     UpdateFound(String, String),
     /// The update is downloaded and its installer waits for WebPad to quit.
     UpdateReady,
+    /// A check the user asked for found nothing newer (None) or failed (the error).
+    UpdateChecked(Option<String>),
     UpdateFailed(String),
 }
 
@@ -298,8 +300,9 @@ impl App {
         let c = self.content_rect();
         let k = if cfg!(target_os = "macos") { 1.0 } else { self.window.scale_factor() };
         let js = format!(
-            "render(Object.assign({}, {{devices: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
+            "render(Object.assign({}, {{version: \"{}\", devices: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
             commands::ui_state_json(&self.session, self.stay, self.material),
+            env!("CARGO_PKG_VERSION"),
             self.devices_json,
             c.x as f64 / k, c.y as f64 / k, c.w as f64 / k, c.h as f64 / k
         );
@@ -736,6 +739,7 @@ impl App {
                     s.settings.device_name = n;
                 }
             }
+            Command::CheckUpdates => updates::check_now(data_dir().join("updates"), self.proxy.clone()),
             Command::InstallUpdate => {
                 if let Some((_, url)) = self.update.clone() {
                     updates::install(data_dir().join("updates"), url, self.proxy.clone());
@@ -882,6 +886,10 @@ impl App {
             UserEvent::UpdateFound(ver, url) => {
                 let _ = self.chrome.evaluate_script(&format!("showUpdate({})", serde_json::Value::String(ver.clone())));
                 self.update = Some((ver, url));
+            }
+            UserEvent::UpdateChecked(err) => {
+                let arg = err.map_or("null".to_string(), |e| serde_json::Value::String(e).to_string());
+                let _ = self.chrome.evaluate_script(&format!("updateChecked({arg})"));
             }
             UserEvent::UpdateReady => {
                 self.save_now();

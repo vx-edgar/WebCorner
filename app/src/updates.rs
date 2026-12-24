@@ -9,16 +9,31 @@ use tao::event_loop::EventLoopProxy;
 /// Looks for a newer release on its own thread; a find comes back as `UserEvent::UpdateFound`.
 pub fn watch(dir: PathBuf, proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || loop {
-        let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join("latest.json");
-        if drift_core::fetch::get_file(update::LATEST_URL, &file).is_ok() {
-            let json = std::fs::read_to_string(&file).unwrap_or_default();
-            if let Some((ver, url)) = update::pick(&json, std::env::consts::OS, std::env::consts::ARCH, env!("CARGO_PKG_VERSION")) {
-                let _ = proxy.send_event(UserEvent::UpdateFound(ver, url));
-            }
+        if let Ok(Some((ver, url))) = check(&dir) {
+            let _ = proxy.send_event(UserEvent::UpdateFound(ver, url));
         }
         std::thread::sleep(Duration::from_secs(6 * 3600));
     });
+}
+
+/// The "Check for updates" button: one check now; nothing newer comes back as `UpdateChecked`.
+pub fn check_now(dir: PathBuf, proxy: EventLoopProxy<UserEvent>) {
+    std::thread::spawn(move || {
+        let _ = proxy.send_event(match check(&dir) {
+            Ok(Some((ver, url))) => UserEvent::UpdateFound(ver, url),
+            Ok(None) => UserEvent::UpdateChecked(None),
+            Err(e) => UserEvent::UpdateChecked(Some(e)),
+        });
+    });
+}
+
+/// The newest release, if newer than this WebPad: (version, installer URL).
+fn check(dir: &Path) -> Result<Option<(String, String)>, String> {
+    let _ = std::fs::create_dir_all(dir);
+    let file = dir.join("latest.json");
+    drift_core::fetch::get_file(update::LATEST_URL, &file).map_err(|e| e.to_string())?;
+    let json = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+    Ok(update::pick(&json, std::env::consts::OS, std::env::consts::ARCH, env!("CARGO_PKG_VERSION")))
 }
 
 /// Downloads the installer on its own thread, then starts the installing script.
