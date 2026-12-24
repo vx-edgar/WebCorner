@@ -247,7 +247,7 @@ pub fn normalize_url(input: &str) -> Option<String> {
 }
 
 /// Where new tabs start (Edgar, 2026-12-23: Google for new tabs and searches).
-pub const NEW_TAB_URL: &str = "https://www.google.com/";
+pub const NEW_TAB_URL: &str = "https://www.google.com/?hl=en";
 
 /// What the address bar typed: a site address, else a Google search.
 pub fn address_to_url(input: &str) -> Option<String> {
@@ -259,7 +259,7 @@ pub fn address_to_url(input: &str) -> Option<String> {
     if let Some(u) = normalize_url(t).filter(|_| looks_like_site) {
         return Some(u);
     }
-    url::Url::parse_with_params("https://www.google.com/search", &[("q", t)]).ok().map(|u| u.to_string())
+    url::Url::parse_with_params("https://www.google.com/search", &[("q", t), ("hl", "en")]).ok().map(|u| u.to_string())
 }
 
 /// After removing index `i` from a list now of length `len`: right neighbour, else left, else none.
@@ -1007,7 +1007,7 @@ mod tests {
     fn new_pad_from_words_is_a_google_search() {
         let mut s = Session::default();
         s.add_pad("cheap flights dubai").unwrap();
-        assert_eq!(s.pads[0].tabs[0].url, "https://www.google.com/search?q=cheap+flights+dubai");
+        assert_eq!(s.pads[0].tabs[0].url, "https://www.google.com/search?q=cheap+flights+dubai&hl=en");
         assert_eq!(s.pads[0].name, "google.com");
     }
 
@@ -1048,9 +1048,9 @@ mod tests {
     fn address_bar_sites_and_searches() {
         assert_eq!(address_to_url("github.com/pulls").as_deref(), Some("https://github.com/pulls"));
         assert_eq!(address_to_url("localhost:3000").as_deref(), Some("https://localhost:3000/"));
-        assert_eq!(address_to_url("rust tao crate").as_deref(), Some("https://www.google.com/search?q=rust+tao+crate"));
-        assert_eq!(address_to_url("weather").as_deref(), Some("https://www.google.com/search?q=weather"));
-        assert_eq!(address_to_url("javascript:alert(1)").as_deref(), Some("https://www.google.com/search?q=javascript%3Aalert%281%29"));
+        assert_eq!(address_to_url("rust tao crate").as_deref(), Some("https://www.google.com/search?q=rust+tao+crate&hl=en"));
+        assert_eq!(address_to_url("weather").as_deref(), Some("https://www.google.com/search?q=weather&hl=en"));
+        assert_eq!(address_to_url("javascript:alert(1)").as_deref(), Some("https://www.google.com/search?q=javascript%3Aalert%281%29&hl=en"));
         assert_eq!(address_to_url("  "), None);
     }
 
