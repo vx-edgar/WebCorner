@@ -272,14 +272,13 @@ fn new_tab_at(url: String) -> Tab {
 }
 
 /// The messengers Comms starts with, as pinned tabs.
-pub const COMMS_APPS: [&str; 6] = [
+pub const COMMS_APPS: [&str; 5] = [
     "https://web.whatsapp.com/",
     // Meta closed messenger.com in April 2026; the chats live on Facebook now.
     "https://www.facebook.com/messages/",
     "https://www.facebook.com/",
     "https://web.telegram.org/a/",
     "https://www.instagram.com/direct/inbox/",
-    "https://teams.microsoft.com/",
 ];
 
 /// "(3) WhatsApp" and "Inbox (3)" style titles: the unread count messengers put in the page title.
@@ -368,6 +367,12 @@ impl Session {
     /// Add the Comms pad, first, if this session doesn't have it yet.
     pub fn ensure_comms(&mut self) {
         if let Some(c) = self.pads.iter_mut().find(|p| p.comms) {
+            // Teams left Comms (Edgar, 2026-12-24): older sessions lose their Teams tabs.
+            let teams = |u: &str| url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.starts_with("teams.") || h.contains(".teams."))).unwrap_or(false);
+            c.tabs.retain(|t| !teams(&t.url));
+            if c.selected_tab.is_some_and(|s| !c.tabs.iter().any(|t| t.id == s)) {
+                c.selected_tab = None;
+            }
             // Older sessions: messenger.com now just sends people to Facebook's home page.
             for t in &mut c.tabs {
                 if url::Url::parse(&t.url).ok().and_then(|u| u.host_str().map(|h| h == "messenger.com" || h.ends_with(".messenger.com"))).unwrap_or(false) {
@@ -1098,6 +1103,19 @@ mod tests {
         s.close_active_tab();
         assert!(!s.pads.iter().any(|p| p.links));
         assert_eq!(s.selected_pad, Some(comms));
+    }
+
+    #[test]
+    fn teams_leaves_comms() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let c = &mut s.pads[0];
+        let t = new_tab_at("https://teams.microsoft.com/v2/".into());
+        c.selected_tab = Some(t.id);
+        c.tabs.push(t);
+        s.ensure_comms();
+        assert!(!s.pads[0].tabs.iter().any(|t| t.url.contains("teams")));
+        assert_eq!(s.pads[0].selected_tab, None);
     }
 
     #[test]

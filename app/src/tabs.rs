@@ -383,6 +383,8 @@ fn build_view(
         .with_bounds(crate::units::bounds(content))
         .with_visible(visible)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
+        // macOS: pages can be inspected from Safari's Develop menu, to see why a site misbehaves (Instagram sign-in).
+        .with_devtools(cfg!(target_os = "macos"))
         .with_initialization_script(include_str!("../assets/editing.js"))
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/keys.js") } else { "" })
         // Windows: WebView2's own Ctrl +/-/0, Ctrl+wheel and pinch zoom. macOS: zoom.js sends keys to us.
