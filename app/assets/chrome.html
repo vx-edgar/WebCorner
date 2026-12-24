@@ -177,7 +177,15 @@
   body.vtabs.tcol .tab .fav { margin:0; }
   body.vtabs.tcol .tab.nofav span { display:block; flex:none; text-align:center; }
   body.vtabs.tcol .grp { width:30px; height:6px; padding:0; font-size:0; align-self:center; border-radius:3px; }
-  #gearmenu { width:min(380px, calc(100vw - var(--strip) - 24px)); max-height:calc(100vh - 16px); overflow-y:auto; border-radius:var(--r); padding:8px 12px 12px; }
+  /* Settings like iPadOS: sections listed on the left, the chosen one's options on the right. */
+  #gearmenu { width:min(620px, calc(100vw - var(--strip) - 24px)); height:min(540px, calc(100vh - 16px)); border-radius:var(--r); padding:8px 12px 12px;
+    grid-template-columns:minmax(110px, 30%) 1fr; grid-template-rows:auto 1fr; column-gap:10px; }
+  #gearmenu.open { display:grid; }
+  #gearmenu .shead { grid-column:1 / -1; }
+  .snav { display:flex; flex-direction:column; gap:2px; overflow-y:auto; border-right:1px solid var(--surf2); padding-right:8px; }
+  .snav button { border-radius:8px; } .snav button.on { background:var(--acc); color:#fff; }
+  .snav #quit { margin-top:auto; }
+  .sbody { overflow-y:auto; min-width:0; } .sbody .ssec { display:none; } .spane { display:none; } .spane.on { display:block; }
   .shead { display:flex; align-items:center; justify-content:space-between; padding:6px 4px 10px; font-size:16px; }
   .menu .shead button { width:auto; padding:4px 8px; }
   #spreview { --pv-accent:var(--acc); border-radius:var(--r); overflow:hidden; background:var(--bg); border:1px solid var(--line); margin:0 2px 10px; }
@@ -379,6 +387,28 @@
   }
   const renderUpd = () => document.querySelectorAll(".hupd").forEach(r => r.replaceWith(updRow()));
   window.updateChecked = err => { UPD.state = err ? "failed" : "none"; renderUpd(); };
+  // Settings sections into panes, one shown at a time, chosen from the list on the left.
+  {
+    const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+    const gm = $("gearmenu"), nav = el("div", "snav"), body = el("div", "sbody");
+    let pane = null;
+    const panes = [];
+    for (const k of [...gm.children]) {
+      if (k.classList.contains("shead")) continue;
+      if (k.id === "quit" || k.tagName === "HR") { if (k.id === "quit") nav.append(k); else k.remove(); continue; }
+      if (k.classList.contains("ssec")) {
+        pane = el("div", "spane"); panes.push(pane); body.append(pane);
+        const b = el("button", "", k.textContent);
+        b.onclick = () => { panes.forEach(p => p.classList.toggle("on", p === b.pane)); nav.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); body.scrollTop = 0; };
+        b.pane = pane; nav.insertBefore(b, nav.querySelector("#quit"));
+      }
+      if (pane) pane.append(k);
+    }
+    const look = panes.find(p => p.firstChild.textContent === "Look");
+    if (look) look.insertBefore($("spreview"), look.children[1]);
+    gm.append(nav, body);
+    nav.querySelector("button").click();
+  }
   window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => { send({ cmd: "set_edge", edge: b.dataset.edge }); closeMenus(); });
