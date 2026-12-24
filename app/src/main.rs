@@ -36,6 +36,8 @@ pub enum UserEvent {
     NewTab(PadId, String),
     /// A site opened a pop-up window (sign-in): keep it above the panel.
     PopupOpened,
+    /// A page's video went fullscreen (true) or came back (false).
+    Fullscreen(TabId, bool),
     /// Files dropped on a page (macOS): tab, paths, point in the page.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     PageDrop(TabId, Vec<std::path::PathBuf>, (i32, i32)),
@@ -87,6 +89,8 @@ pub struct App {
     session_path: PathBuf,
     reveal: Reveal,
     stay: bool,
+    /// The tab whose video fills the screen.
+    fullscreen: Option<TabId>,
     editing: bool,
     material: drift_core::session::Material,
     /// Windows: the foreground window when the panel began to show; only a change from it hides the panel.
@@ -463,6 +467,25 @@ impl App {
     fn sync_tabs(&mut self) {
         let content = self.content_rect();
         self.tabs.sync(&self.window, &self.session, content, &mut self.pads, &self.proxy);
+        if let Some(t) = self.fullscreen {
+            self.tabs.fill(t, Rect { x: 0, y: 0, w: self.win.0, h: self.win.1 });
+        }
+    }
+
+    /// A video fills the whole screen, or goes back into the panel.
+    fn set_fullscreen(&mut self, tab: TabId, on: bool) {
+        if on {
+            let m = self.monitor;
+            self.fullscreen = Some(tab);
+            self.win = (m.w, m.h); // before the resize, so on_resized takes it as our own
+            self.window.set_outer_position(units::pos(m.x, m.y));
+            self.window.set_inner_size(units::size(m.w, m.h));
+            let _ = self.chrome.set_bounds(units::bounds(Rect { x: 0, y: 0, w: m.w, h: m.h }));
+            self.sync_tabs();
+        } else if self.fullscreen == Some(tab) {
+            self.fullscreen = None;
+            self.relayout();
+        }
     }
 
     /// Content area in window pixels.
@@ -978,6 +1001,7 @@ impl App {
                 self.refresh_ui(); // not saved on its own: some pages tick their title every second
             }
             UserEvent::PopupOpened => platform::raise_popups(),
+            UserEvent::Fullscreen(tab, on) => self.set_fullscreen(tab, on),
             UserEvent::PageDrop(tab, paths, (x, y)) => {
                 let (x, y) = self.tabs.page_point(tab, (x, y), self.win.1);
                 if let Some(v) = self.tabs.get(tab) {
@@ -1032,7 +1056,7 @@ impl App {
             panel: if matches!(self.reveal.phase, Phase::Shown) { units::window_rect(&self.window) } else { self.panel_rect() },
             editing: self.editing,
             popup_open: false,
-            pinned: self.stay,
+            pinned: self.stay || self.fullscreen.is_some(),
             app_focused,
         };
         self.reveal.tick(self.session.settings.edge, &inputs);
@@ -1214,6 +1238,7 @@ fn main() -> wry::Result<()> {
         session_path,
         reveal: Reveal::new(),
         stay: false,
+        fullscreen: None,
         editing: false,
         material: applied,
         fg_at_show: None,

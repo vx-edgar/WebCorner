@@ -281,6 +281,17 @@ impl Tabs {
         }
     }
 
+    /// A video's fullscreen: only `tab`'s view shows, filling the window.
+    pub fn fill(&self, tab: TabId, r: Rect) {
+        for (id, v) in &self.views {
+            if *id == tab {
+                let _ = v.set_bounds(crate::units::bounds(r));
+                crate::platform::round_view(v, r.w, r.h, 0);
+            }
+            let _ = v.set_visible(*id == tab);
+        }
+    }
+
     /// Hide or show the active pad's panes (a menu opens over them).
     pub fn set_panes_visible(&mut self, s: &Session, on: bool) {
         self.menu_open = !on;
@@ -408,6 +419,7 @@ fn build_view(
         .with_initialization_script(if cfg!(target_os = "macos") { include_str!("../assets/zoom.js") } else { "" })
         // In every frame: Meta's sign-in asks for the passkey from inside a frame.
         .with_initialization_script_for_main_only(if cfg!(target_os = "macos") { include_str!("../assets/no-passkeys.js") } else { "" }, false)
+        .with_initialization_script_for_main_only(include_str!("../assets/fullscreen.js").replace("__WP_POLY__", if cfg!(target_os = "macos") { "true" } else { "false" }), false)
         .with_initialization_script(notify_js)
         .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
         .with_initialization_script(if comms { include_str!("../assets/fb-messages.js") } else { "" })
@@ -415,6 +427,10 @@ fn build_view(
         .with_ipc_handler(move |req| {
             if let Some(url) = page_url_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::TabUrl(tab, url));
+                return;
+            }
+            if let Some(on) = match req.body().as_str() { r#"{"fullscreen":true}"# => Some(true), r#"{"fullscreen":false}"# => Some(false), _ => None } {
+                let _ = p_ipc.send_event(UserEvent::Fullscreen(tab, on));
                 return;
             }
             if req.body() == r#"{"viewPdf":1}"# {
