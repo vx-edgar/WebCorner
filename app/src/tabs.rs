@@ -278,6 +278,14 @@ impl Tabs {
 }
 
 /// `{"zoom":1}` from zoom.js: 1 in, -1 out, 0 reset.
+/// `{"pageUrl":..}` from fb-messages.js: Facebook moved without a page load. Only Facebook addresses.
+fn page_url_message(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let url = v.get("pageUrl")?.as_str()?;
+    let u = url::Url::parse(url).ok().filter(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| h == "facebook.com" || h.ends_with(".facebook.com")))?;
+    Some(u.to_string())
+}
+
 fn zoom_message(body: &str) -> Option<i32> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     v.get("zoom")?.as_i64().map(|z| z as i32)
@@ -386,6 +394,10 @@ fn build_view(
         .with_initialization_script(if comms { include_str!("../assets/fb-messages.js") } else { "" })
         .with_initialization_script(if comms { include_str!("../assets/wa-pdf.js") } else { "" })
         .with_ipc_handler(move |req| {
+            if let Some(url) = page_url_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::TabUrl(tab, url));
+                return;
+            }
             if req.body() == r#"{"viewPdf":1}"# {
                 view_ipc.set(true); // the next PDF this page saves opens in a tab, no Save as
                 return;
@@ -489,6 +501,13 @@ fn build_view(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn page_url_only_from_facebook() {
+        assert_eq!(super::page_url_message(r#"{"pageUrl":"https://www.facebook.com/messages/t/1"}"#).as_deref(), Some("https://www.facebook.com/messages/t/1"));
+        assert!(super::page_url_message(r#"{"pageUrl":"https://evil.com/"}"#).is_none());
+        assert!(super::page_url_message(r#"{"pageUrl":"javascript:alert(1)"}"#).is_none());
+    }
+
     #[test]
     fn drop_js_carries_files() {
         let p = std::env::temp_dir().join("webpad-drop-test.png");

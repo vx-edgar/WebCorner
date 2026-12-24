@@ -10,7 +10,10 @@
     document.documentElement.classList.toggle("wp-msgs", location.pathname.startsWith("/messages"));
     if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   };
-  // Facebook changes pages without reloading.
-  setInterval(check, 1000);
+  // Facebook changes pages without reloading: tell WebPad where the tab is now, so the Messenger tab
+  // saves its chat and comes back from the feed (closing a video lands there).
+  let last = location.href;
+  const moved = () => { if (location.href !== last) { last = location.href; window.ipc.postMessage(JSON.stringify({ pageUrl: last })); } };
+  setInterval(() => { check(); moved(); }, 1000);
   document.addEventListener("DOMContentLoaded", check);
 })();
