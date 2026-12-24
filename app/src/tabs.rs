@@ -360,6 +360,14 @@ fn build_view(
     // shortcut: fixed Safari version; raise it if a site starts asking for a newer Safari.
     #[cfg(target_os = "macos")]
     let builder = builder.with_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15");
+    // Local PDFs open in the pdf.js viewer with its tools (Windows: Edge's own viewer has them).
+    #[cfg(not(windows))]
+    let viewer = crate::pdfview::viewer_url(url);
+    #[cfg(not(windows))]
+    let (builder, url) = match &viewer {
+        Some(v) => (builder.with_custom_protocol(crate::pdfview::SCHEME.into(), |_, r| crate::pdfview::handle(r)), v.as_str()),
+        None => (builder, url),
+    };
     let view = builder
         .with_url(url)
         .with_bounds(crate::units::bounds(content))
@@ -396,6 +404,7 @@ fn build_view(
                     let _ = p_load.send_event(UserEvent::PageEditing(false));
                 }
                 PageLoadEvent::Finished => {
+                    let url = crate::pdfview::file_url(&url).unwrap_or(url); // the tab keeps the file's own address
                     let _ = p_load.send_event(UserEvent::TabUrl(tab, url));
                 }
             }
