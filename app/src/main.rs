@@ -19,7 +19,14 @@ use drift_core::layout::{self, layout, Rect};
 use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+/// Set when a view answers a script (wake check).
+type Answered = Arc<AtomicBool>;
+/// When the views were asked to answer, and the answers: the panel, then each tab.
+type Probe = (Instant, Answered, Vec<(TabId, Answered)>);
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{ResizeDirection, Window, WindowBuilder, WindowId};
@@ -126,6 +133,13 @@ pub struct App {
     sync_last: String,
     sync_mtime: Option<std::time::SystemTime>,
     last_sync_check: Instant,
+    /// Clock readings at the last tick: a big jump means the computer slept.
+    last_wall: SystemTime,
+    last_tick: Instant,
+    /// After a wake: when the views were asked to answer, and whether each did (chrome, then tabs).
+    probe: Option<Probe>,
+    /// The panel page was loaded again: draw it once it's up.
+    ui_again: Option<Instant>,
     /// What this computer last wrote as its place (`sync::device_fingerprint`), and the other computers' places as JSON for the UI.
     device_last: String,
     devices_json: String,
@@ -462,6 +476,46 @@ impl App {
         let p = self.reveal.progress(self.now_ms());
         let (x, y) = panel_pos(self.session.settings.edge, self.monitor, self.panel_rect(), p);
         self.window.set_outer_position(units::pos(x, y));
+    }
+
+    /// After the computer sleeps, a page's engine process can be gone, leaving a blank view that
+    /// doesn't respond (Edgar). On waking, every view is asked to answer; one that doesn't within
+    /// 10 s is reloaded (the panel) or rebuilt (a tab, at its saved address).
+    fn check_wake(&mut self) {
+        let wall = SystemTime::now();
+        // The Mac's monotonic clock stops during sleep and the wall clock doesn't; take the bigger gap.
+        let gap = wall.duration_since(self.last_wall).unwrap_or_default().max(self.last_tick.elapsed());
+        (self.last_wall, self.last_tick) = (wall, Instant::now());
+        if self.ui_again.is_some_and(|t| Instant::now() >= t) {
+            self.ui_again = None;
+            self.refresh_ui();
+        }
+        if gap > Duration::from_secs(20) && self.probe.is_none() {
+            let ask = |v: &wry::WebView| {
+                let ok = Arc::new(AtomicBool::new(false));
+                let o = ok.clone();
+                // macOS answers "" when the page's process is gone; only a real answer counts.
+                let _ = v.evaluate_script_with_callback("1", move |r| o.store(r.trim() == "1", Ordering::Relaxed));
+                ok
+            };
+            let chrome = ask(&self.chrome);
+            let tabs = self.tabs.ids().into_iter().filter_map(|t| self.tabs.get(t).map(|v| (t, ask(v)))).collect();
+            eprintln!("webpad: woke after {}s, checking the views", gap.as_secs());
+            self.probe = Some((Instant::now(), chrome, tabs));
+        }
+        if self.probe.as_ref().is_some_and(|p| p.0.elapsed() >= Duration::from_secs(10)) {
+            let Some((_, chrome, tabs)) = self.probe.take() else { return };
+            if !chrome.load(Ordering::Relaxed) {
+                let _ = self.chrome.load_html(include_str!("../assets/chrome.html"));
+                self.ui_again = Some(Instant::now() + Duration::from_secs(2));
+            }
+            let dead: Vec<TabId> = tabs.into_iter().filter(|(_, ok)| !ok.load(Ordering::Relaxed)).map(|(t, _)| t).collect();
+            eprintln!("webpad: after sleep, panel answered: {}; tabs rebuilt: {}", chrome.load(Ordering::Relaxed), dead.len());
+            if !dead.is_empty() {
+                self.tabs.forget(&dead);
+                self.sync_tabs();
+            }
+        }
     }
 
     fn sync_tabs(&mut self) {
@@ -1124,6 +1178,7 @@ impl App {
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
             self.save_now();
         }
+        self.check_wake();
         match phase {
             // 8 ms: a step for every frame on 120 Hz screens (ProMotion, gaming monitors); 60 Hz ones just show every other.
             Phase::Showing { .. } | Phase::Hiding { .. } => Duration::from_millis(8),
@@ -1274,6 +1329,10 @@ fn main() -> wry::Result<()> {
         sync_last: String::new(),
         sync_mtime: None,
         last_sync_check: Instant::now(),
+        last_wall: SystemTime::now(),
+        last_tick: Instant::now(),
+        probe: None,
+        ui_again: None,
         device_last: String::new(),
         devices_json: "[]".into(),
         bounced: None,

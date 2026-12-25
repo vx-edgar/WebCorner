@@ -217,6 +217,18 @@ impl Tabs {
         self.views.values()
     }
 
+    pub fn ids(&self) -> Vec<TabId> {
+        self.views.keys().copied().collect()
+    }
+
+    /// Drop these views; the next sync builds them again.
+    pub fn forget(&mut self, tabs: &[TabId]) {
+        for t in tabs {
+            self.views.remove(t);
+            self.rects.remove(t);
+        }
+    }
+
     pub fn get(&self, tab: TabId) -> Option<&WebView> {
         self.views.get(&tab)
     }
