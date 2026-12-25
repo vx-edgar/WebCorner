@@ -10,7 +10,7 @@
   const vars = names => names.map(n => `${n}: ${glass} !important;`).join(" ");
   const byApp = [
     [/whatsapp\.com$/, ["--app-background", "--app-background-stripe", "--panel-background", "--panel-header-background",
-      "--conversation-panel-background", "--conversation-header-background", "--background-default", "--background-default-hover",
+      "--conversation-panel-background", "--conversation-header-background", "--background-default",
       "--compose-panel-background", "--rich-text-panel-background", "--intro-background", "--search-container-background"]],
     [/telegram\.org$/, ["--color-background", "--color-background-secondary", "--color-chat-hover", "--color-background-compact-menu"]],
     [/messenger\.com$/, ["--web-wash", "--surface-background", "--wash", "--primary-background", "--messenger-card-background"]],
@@ -178,7 +178,10 @@
   // WhatsApp's chat list and its right-click menus stay solid (Edgar's pick); only the open conversation is glass.
   drawer.replaceSync(`html.wp-drawer #side, html.wp-drawer #pane-side { visibility: hidden !important; }
     #side { background-color: var(--wp-solid) !important; }
-    [role="menu"], [role="application"] ul { background-color: var(--wp-solid) !important; }`);
+    [role="menu"], [role="application"] ul { background-color: var(--wp-solid) !important; }
+    /* The open chat stands out in the list (Edgar): WhatsApp's own highlight was lost in the restyle. */
+    #pane-side [aria-selected="true"] { background-color: color-mix(in srgb, var(--wp-accent) 24%, var(--wp-solid)) !important;
+      box-shadow: inset 3px 0 0 var(--wp-accent) !important; border-radius: 8px; }`);
   const DRAWERS = new Set(["Status", "Channels", "Communities"]);
   const drawers = () => {
     if (!/whatsapp\.com$/.test(host)) return;
