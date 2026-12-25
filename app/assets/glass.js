@@ -180,8 +180,7 @@
     #side { background-color: var(--wp-solid) !important; }
     [role="menu"], [role="application"] ul { background-color: var(--wp-solid) !important; }
     /* The open chat stands out in the list (Edgar): WhatsApp's own highlight was lost in the restyle. */
-    #pane-side [aria-selected="true"] { background-color: color-mix(in srgb, var(--wp-accent) 24%, var(--wp-solid)) !important;
-      box-shadow: inset 3px 0 0 var(--wp-accent) !important; border-radius: 8px; }`);
+    #pane-side [aria-selected="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--wp-accent) 16%, transparent), transparent 70%) !important; border-radius: 0 !important; }`);
   const DRAWERS = new Set(["Status", "Channels", "Communities"]);
   const drawers = () => {
     if (!/whatsapp\.com$/.test(host)) return;
