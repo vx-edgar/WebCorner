@@ -19,12 +19,12 @@ use drift_core::layout::{self, layout, Rect};
 use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Set when a view answers a script (wake check).
-type Answered = Arc<AtomicBool>;
+/// How a view answered a script (page check): 0 not yet, 1 fine, 2 with an error.
+type Answered = Arc<AtomicU8>;
 /// When the views were asked to answer, and the answers: the panel, then each tab.
 type Probe = (Instant, Answered, Vec<(TabId, Answered)>);
 use tao::event::{Event, StartCause, WindowEvent};
@@ -140,6 +140,10 @@ pub struct App {
     probe: Option<Probe>,
     /// The panel page was loaded again: draw it once it's up.
     ui_again: Option<Instant>,
+    /// The computer slept since the last page check.
+    woke: bool,
+    last_probe: Instant,
+    last_revive: Instant,
     /// What this computer last wrote as its place (`sync::device_fingerprint`), and the other computers' places as JSON for the UI.
     device_last: String,
     devices_json: String,
@@ -478,42 +482,54 @@ impl App {
         self.window.set_outer_position(units::pos(x, y));
     }
 
-    /// After the computer sleeps, a page's engine process can be gone, leaving a blank view that
-    /// doesn't respond (Edgar). On waking, every view is asked to answer; one that doesn't within
-    /// 10 s is reloaded (the panel) or rebuilt (a tab, at its saved address).
+    /// Pages whose engine process died are brought back. macOS kills every page process when its
+    /// graphics process crashes repeatedly (seen on Edgar's Mac: GPUProcessCrashedTooManyTimes,
+    /// on a busy machine), and sleep can do the same; the pages then stay blank and frozen. Every
+    /// 10 s each view is asked to answer: one that answers with an error (its process is gone), or
+    /// after a wake doesn't answer at all within 5 s, is reloaded (the panel) or rebuilt (a tab, at
+    /// its saved address). At most once every 30 s, so a struggling Mac isn't kept in a crash loop.
     fn check_wake(&mut self) {
         let wall = SystemTime::now();
         // The Mac's monotonic clock stops during sleep and the wall clock doesn't; take the bigger gap.
         let gap = wall.duration_since(self.last_wall).unwrap_or_default().max(self.last_tick.elapsed());
         (self.last_wall, self.last_tick) = (wall, Instant::now());
+        if gap > Duration::from_secs(20) {
+            self.woke = true;
+        }
         if self.ui_again.is_some_and(|t| Instant::now() >= t) {
             self.ui_again = None;
             self.refresh_ui();
         }
-        if gap > Duration::from_secs(20) && self.probe.is_none() {
+        if self.probe.is_none() && (self.woke || self.last_probe.elapsed() >= Duration::from_secs(10)) {
+            // 0: no answer yet, 1: answered, 2: answered with an error (macOS: the page's process is gone).
             let ask = |v: &wry::WebView| {
-                let ok = Arc::new(AtomicBool::new(false));
-                let o = ok.clone();
-                // macOS answers "" when the page's process is gone; only a real answer counts.
-                let _ = v.evaluate_script_with_callback("1", move |r| o.store(r.trim() == "1", Ordering::Relaxed));
-                ok
+                let a = Arc::new(AtomicU8::new(0));
+                let o = a.clone();
+                let _ = v.evaluate_script_with_callback("1", move |r| o.store(if r.trim() == "1" { 1 } else { 2 }, Ordering::Relaxed));
+                a
             };
             let chrome = ask(&self.chrome);
             let tabs = self.tabs.ids().into_iter().filter_map(|t| self.tabs.get(t).map(|v| (t, ask(v)))).collect();
-            eprintln!("webpad: woke after {}s, checking the views", gap.as_secs());
             self.probe = Some((Instant::now(), chrome, tabs));
+            self.last_probe = Instant::now();
         }
-        if self.probe.as_ref().is_some_and(|p| p.0.elapsed() >= Duration::from_secs(10)) {
+        if self.probe.as_ref().is_some_and(|p| p.0.elapsed() >= Duration::from_secs(5)) {
             let Some((_, chrome, tabs)) = self.probe.take() else { return };
-            if !chrome.load(Ordering::Relaxed) {
-                let _ = self.chrome.load_html(include_str!("../assets/chrome.html"));
-                self.ui_again = Some(Instant::now() + Duration::from_secs(2));
-            }
-            let dead: Vec<TabId> = tabs.into_iter().filter(|(_, ok)| !ok.load(Ordering::Relaxed)).map(|(t, _)| t).collect();
-            eprintln!("webpad: after sleep, panel answered: {}; tabs rebuilt: {}", chrome.load(Ordering::Relaxed), dead.len());
-            if !dead.is_empty() {
-                self.tabs.forget(&dead);
-                self.sync_tabs();
+            let woke = std::mem::take(&mut self.woke);
+            let dead = |a: &Answered| match a.load(Ordering::Relaxed) { 2 => true, 0 => woke, _ => false };
+            let dead_tabs: Vec<TabId> = tabs.iter().filter(|(_, a)| dead(a)).map(|(t, _)| *t).collect();
+            let chrome_dead = dead(&chrome);
+            if (chrome_dead || !dead_tabs.is_empty()) && self.last_revive.elapsed() >= Duration::from_secs(30) {
+                self.last_revive = Instant::now();
+                eprintln!("webpad: pages stopped (woke: {woke}); panel reloaded: {chrome_dead}; tabs rebuilt: {}", dead_tabs.len());
+                if chrome_dead {
+                    let _ = self.chrome.load_html(include_str!("../assets/chrome.html"));
+                    self.ui_again = Some(Instant::now() + Duration::from_secs(2));
+                }
+                if !dead_tabs.is_empty() {
+                    self.tabs.forget(&dead_tabs);
+                    self.sync_tabs();
+                }
             }
         }
     }
@@ -1352,6 +1368,9 @@ fn main() -> wry::Result<()> {
         last_tick: Instant::now(),
         probe: None,
         ui_again: None,
+        woke: false,
+        last_probe: Instant::now(),
+        last_revive: Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now),
         device_last: String::new(),
         devices_json: "[]".into(),
         bounced: None,
