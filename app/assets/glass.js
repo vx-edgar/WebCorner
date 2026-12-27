@@ -193,9 +193,14 @@
     if (!document.adoptedStyleSheets.includes(drawer)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, drawer];
   };
   // Panels slide in on clicks: check again soon after the page changes, not only on the timer.
-  let soon = 0;
-  new MutationObserver(() => { if (!soon) soon = setTimeout(() => { soon = 0; paint(); drawers(); }, 250); })
-    .observe(document, { childList: true, subtree: true });
+  // Each check restyles the whole page, so it waits for the page to go quiet (0.6 s without changes,
+  // at most every 3 s): while WhatsApp loads and syncs it changes constantly, and checking on every
+  // change slowed its start down (Edgar: minutes on a busy Mac).
+  let soon = 0, last = 0;
+  new MutationObserver(() => {
+    clearTimeout(soon);
+    soon = setTimeout(() => { if (Date.now() - last < 3000) return; last = Date.now(); paint(); drawers(); }, 600);
+  }).observe(document, { childList: true, subtree: true });
   let seen = -1;
   const refresh = () => {
     paint();
@@ -207,5 +212,5 @@
   if (document.documentElement) put();
   document.addEventListener("DOMContentLoaded", refresh);
   window.addEventListener("load", refresh);
-  setInterval(refresh, 2000);
+  setInterval(() => { if (Date.now() - last >= 3000) { last = Date.now(); refresh(); } }, 4000);
 })();
