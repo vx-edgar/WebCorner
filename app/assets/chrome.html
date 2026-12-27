@@ -234,6 +234,67 @@
   #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
   .menu #spots button { text-align:center; padding:5px 0; background:var(--surf); }
   .menu #spots button.on { background:var(--acc); color:#111; }
+  /* One dock (Edgar's pick 2026-12-27): no side strip. #strip lies along the bottom as the dock, with the open pad's
+     tabs inside it in place of that pad's icon; #bar is a slim top line with the page's name. Heights as layout.rs. */
+  #more, #dtitle { display:none; }
+  body.dock #more { display:flex; } body.dock #dl, body.dock #gear, body.dock #bell, body.dock #bar #tabs { display:none; }
+  body.dock { --strip:0px; --bar:36px; --r:14px; --r2:10px; --bg:#253040; --bg2:#354254; --fg:#eef2f7; --dim:#a3b1c4; --surf:#3a485b; --surf2:#46556a; --line:#4a596e;
+    --card:#2f3b4c; --card2:#394659; --menu:#2b3748; --input:#1b2432; --well:#1b2432b3; --hot:#ffc061; --hotfg:#2b1c05; --glyph:#d6deea; }
+  body.dock.glass { --gd:calc(.3 + var(--ga) * .7); --bg:rgba(37,48,64,var(--gd)); --bg2:rgba(58,72,92,var(--gd)); }
+  @media (prefers-color-scheme: light) {
+    body.dock { --bg:#e9eef4; --bg2:#ffffff; --fg:#1b2636; --dim:#56657a; --surf:#d9e1ea; --surf2:#cbd5e0; --line:#c3cedb; --card:#ffffff; --card2:#f1f5f9;
+      --menu:#ffffff; --input:#ffffff; --well:#ccd6e1b3; --hot:#a85a00; --hotfg:#fff; --glyph:#33435a; }
+    body.dock.glass { --bg:rgba(236,241,247,var(--gd)); --bg2:rgba(255,255,255,var(--gd)); }
+  }
+  /* --gd: a little more solid than elsewhere at the same Glass setting, so text on Home stays readable. */
+  body.dock .badge { background:var(--hot); color:var(--hotfg); } body.dock .hdot { background:var(--hot); }
+  body.dock #bar { left:0; right:0; padding:0 8px; }
+  body.dock #bar .icon { width:28px; height:28px; flex:none; }
+  body.dock #dtitle { display:flex; flex:1; min-width:0; align-items:center; justify-content:center; gap:2px; }
+  #dtitle button { min-width:0; height:26px; padding:0 8px; border-radius:var(--r2); } #dtitle button:hover { background:var(--surf); }
+  #dname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; } #dclose { flex:none; color:var(--dim); } #dclose svg { width:11px; height:11px; display:block; }
+  body.dock #bar.editing #dtitle { display:none; }
+  body.dock #strip { top:auto; left:12px; right:12px; bottom:10px; width:auto; max-width:640px; margin:0 auto; height:60px; flex-direction:row; gap:4px; padding:0 8px;
+    border-radius:20px; background:var(--bg2); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 6px 18px #0d152233; }
+  body.dock #home { margin:0; }
+  body.dock #pads { flex-direction:row; justify-content:space-evenly; gap:2px; min-width:0; height:60px; padding:0; overflow:visible; }
+  body.dock #pads.over { justify-content:flex-start; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+  body.dock #pads.over::-webkit-scrollbar { display:none; }
+  body.dock #tabs { flex:none; align-self:center; gap:1px; padding:3px; border-radius:16px; background:var(--well); overflow:visible; }
+  body.dock #strip .pad, body.dock #strip .tab, body.dock #strip .icon { width:40px !important; height:40px; min-width:40px; max-width:40px !important; flex:none !important; padding:0; justify-content:center;
+    border:0; border-radius:13px; background:none; box-shadow:none; position:relative; color:var(--glyph); transform-origin:50% 100%; transition:transform .12s ease-out, margin .12s ease-out; }
+  body.dock #strip .icon { width:32px !important; min-width:32px; }
+  body.dock #strip .pad:hover, body.dock #strip .tab:hover, body.dock #strip .icon:hover { background:color-mix(in srgb, var(--fg) 12%, transparent); }
+  body.dock #strip .pad.sel, body.dock #strip .tab.sel { background:var(--fg); --glyph:#253040; color:var(--glyph); }
+  @media (prefers-color-scheme: light) { body.dock #strip .pad.sel, body.dock #strip .tab.sel { --glyph:#fff; } }
+  body.dock #strip .tab.pane:not(.sel) { box-shadow:inset 0 0 0 1.5px var(--dim); }
+  body.dock #strip .drop { box-shadow:inset 0 0 0 2px var(--dim); }
+  body.dock #strip .tab .fav { width:20px; height:20px; margin:0; } body.dock #strip .pad svg, body.dock #strip #home svg { stroke:var(--glyph); }
+  body.dock #strip .pad .glyph svg { stroke:none; }
+  body.dock #strip .tab > .x, body.dock #strip .tab:not(.nofav) > span:not(.badge):not(.fav) { display:none; }
+  body.dock #strip .tab.nofav > span:not(.badge) { display:block !important; flex:none; font-weight:600; font-size:15px; }
+  body.dock #strip .badge { position:absolute; top:-1px; right:-2px; }
+  body.dock #strip .grp { align-self:center; }
+  /* A favicon on the open tab's tile: the tile is the text color, so the icon goes the other way. */
+  body.dock:not(.coloricons) #strip .sel img { filter:grayscale(1) contrast(1.2) brightness(.45); }
+  @media (prefers-color-scheme: light) { body.dock:not(.coloricons) #strip .sel img { filter:grayscale(1) contrast(1.2) brightness(2); } }
+  body.dock #more.on { color:var(--hot); }
+  body.dock #empty { left:0; right:0; bottom:80px; }
+  /* Home with the dock: open lists instead of cards, and the search box just above the dock. */
+  .hdock { max-width:520px; min-height:100%; margin:0 auto; padding:6px 24px 4px; display:flex; flex-direction:column; }
+  .hdock h1 { margin:8px 0 10px; font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1.15; }
+  .hdock h2 { margin:22px 0 10px; font-size:14px; font-weight:600; }
+  .hdock .hn { margin:0; padding:11px 0; gap:14px; width:100%; text-align:left; border-bottom:1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+  .hdock .hn:hover { background:color-mix(in srgb, var(--fg) 5%, transparent); }
+  .hdock .hn .dic { background:none; } .hdock .hn .glyph { width:80%; height:80%; } .hdock .hnt b { font-weight:550; }
+  .hcount { font-size:22px; font-weight:600; color:var(--hot); }
+  .hdock .hcard { background:none; padding:0; margin-top:20px; } .hdock .hcard .lbl { font-size:14px; font-weight:600; letter-spacing:0; text-transform:none; color:var(--fg); margin-bottom:10px; }
+  .hdock .hfavs { margin:0; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:8px; } .hdock .hfav { background:color-mix(in srgb, var(--fg) 6%, transparent); border-radius:14px; padding:13px 4px 11px; font-size:12px; }
+  .hdock .hfav .dic { background:none; }
+  .hfind { flex:none; margin:auto 0 0; padding-top:18px; } .hfind input { width:100%; height:46px; border:1px solid transparent; border-radius:14px; background:var(--well); color:var(--fg); padding:0 16px; font:inherit; font-size:14px; outline:none; user-select:text; }
+  .hfind input::placeholder { color:var(--dim); } .hfind input:focus { border-color:var(--acc); }
+  body.dock button:focus-visible, body.dock .tab:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  @media (prefers-reduced-motion: reduce) { body.dock #strip * { transition:none !important; } }
 </style>
 </head>
 <body class="right">
@@ -246,6 +307,7 @@
   <button class="icon" id="tuck" title="Tuck away"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
   <button class="icon" id="upd" title="Update WebPad"><svg viewBox="0 0 24 24"><path d="M12 19V7M7 12l5-5 5 5M5 4h14"/></svg></button>
   <button class="icon" id="gear" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></button>
+  <button class="icon" id="more" title="More: downloads, notifications, settings"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
 </div>
 <div id="bar">
   <button class="icon" id="back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
@@ -253,6 +315,7 @@
   <button class="icon" id="reload" title="Reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/></svg></button>
   <div id="tabs"></div>
   <button id="fold" title="Collapse tabs to icons"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <div id="dtitle"><button id="dname" title="Change the address"></button><button id="dclose" title="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <input id="addr" spellcheck="false" placeholder="Search or enter address">
   <button class="icon" id="newtab" title="New tab"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
   <button class="icon" id="splitdir" title="Split view: side by side or stacked"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM12 5v14"/></svg></button>
@@ -295,6 +358,7 @@
   <button id="resetcolors">Reset colors</button>
   <div class="ssec">Tabs</div>
   <button id="vtabs">Vertical tabs</button>
+  <button id="dockset">One dock for pads and tabs</button>
   <button id="cpill">Comms tabs in a pill at the bottom</button>
   <button id="ppill">Other pads' tabs in a pill at the bottom</button>
   <div class="ssec">Sync</div>
@@ -308,6 +372,7 @@
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div><hr><button id="dlpage">All downloads…</button></div>
 <div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="pinpad">Pin pad</button><button id="rmpad">Remove pad</button></div>
+<div class="menu" id="moremenu"><button id="mbell">Notifications for this pad</button><button id="mdl">Downloads</button><button id="mgear">Settings</button></div>
 <div id="dividers"></div>
 <div class="menu" id="vidmenu"></div>
 <div class="menu" id="tabmenu">
@@ -319,6 +384,7 @@
   <button id="favtab">Add to favorites</button>
   <button id="splittab">Open in split view</button>
   <button id="sleeptab">Hibernate tab (Ctrl+H)</button>
+  <button id="padopts">Pad options…</button>
   <hr><div class="lbl">Group</div>
   <div id="groups"></div>
   <input id="newgroup" placeholder="New group name" spellcheck="false">
@@ -331,8 +397,10 @@
   const send = o => window.ipc.postMessage(JSON.stringify(o));
   let S = { pads: [], selected_pad: null, stay: false, edge: "right" };
   const cur = () => S.pads.find(p => p.id === S.selected_pad);
+  const TABS = $("tabs");
   const FOLD = $("fold"); // lives inside the tab list, which is rebuilt on every render
   const side = () => /left/.test(S.edge) ? "left" : "right";
+  const docked = () => S.dock !== false && !S.vertical_tabs;
 
   // Dragging the panel's border resizes it (the page view is inset so this margin stays ours).
   const GRIP = 5;
@@ -359,15 +427,21 @@
   function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); setMenu(false); }
   function openMenu(m, anchor) {
     closeMenus();
+    if (docked() && !anchor.offsetWidth) anchor = $("more"); // Downloads and Settings live behind it
     const r = anchor.getBoundingClientRect();
     m.classList.add("open");
     setMenu(true);
     const w = m.offsetWidth, h = m.offsetHeight;
+    if (docked()) { // centred on the button: above the dock, or below the top line
+      m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+      m.style.top = Math.max(8, r.top > innerHeight / 2 ? r.top - h - 12 : r.bottom + 6) + "px";
+      return;
+    }
     let x = side() === "right" ? r.left - w - 6 : r.right + 6;
     m.style.left = Math.max(4, x) + "px";
     m.style.top = Math.min(innerHeight - h - 4, r.top) + "px";
   }
-  addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl,#grab")) closeMenus(); });
+  addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl,#grab,#more")) closeMenus(); });
   addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 
   $("add").onclick = () => { openMenu($("addmenu"), $("add")); $("url").value = ""; $("url").focus(); };
@@ -378,7 +452,7 @@
   $("gear").onclick = () => {
     const m = $("gearmenu");
     openMenu(m, $("gear"));
-    const strip = $("strip").offsetWidth, w = m.offsetWidth, h = m.offsetHeight;
+    const strip = docked() ? 0 : $("strip").offsetWidth, w = m.offsetWidth, h = m.offsetHeight;
     m.style.left = (side() === "right" ? (innerWidth - strip - w) / 2 : strip + (innerWidth - strip - w) / 2) + "px";
     m.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
   };
@@ -487,6 +561,7 @@
   // (a small view of its own, since the page view sits above this one). Vertical tabs use the top bar.
   let addrTab = null;
   function showAddr(t, el) {
+    if (docked()) el = $("dtitle"); // the address opens under the page name
     if (!S.vertical_tabs && el) {
       const r = el.getBoundingClientRect();
       window.ipc.postMessage(JSON.stringify({ addr: { tab: t.id, url: t.url, x: Math.round(r.left), w: Math.round(r.width) } }));
@@ -508,6 +583,11 @@
   };
   $("addr").onblur = hideAddr;
 
+  function openPadMenu(p, anchor) {
+    menuPad = p.id; $("rmpad").style.display = p.comms || p.pinned ? "none" : "block";
+    $("pinpad").style.display = p.comms ? "none" : "block"; $("pinpad").textContent = p.pinned ? "Unpin pad" : "Pin pad (keep these tabs)";
+    openMenu($("padmenu"), anchor); $("padname").value = p.name; $("padname").focus(); $("padname").select();
+  }
   let dragId = null;
   function padButton(p, i) {
     const b = document.createElement("button");
@@ -529,11 +609,7 @@
     if (p.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = p.unread > 99 ? "99+" : p.unread; b.appendChild(n); }
     else if (p.tabs.some(t => t.attention)) { const n = document.createElement("span"); n.className = "badge"; n.style.minWidth = "10px"; n.style.height = "10px"; n.style.padding = "0"; b.appendChild(n); }
     // Comms is permanent: it can be renamed but not removed.
-    b.oncontextmenu = e => {
-      e.preventDefault(); menuPad = p.id; $("rmpad").style.display = p.comms || p.pinned ? "none" : "block";
-      $("pinpad").style.display = p.comms ? "none" : "block"; $("pinpad").textContent = p.pinned ? "Unpin pad" : "Pin pad (keep these tabs)";
-      openMenu($("padmenu"), b); $("padname").value = p.name; $("padname").focus(); $("padname").select();
-    };
+    b.oncontextmenu = e => { e.preventDefault(); openPadMenu(p, b); };
     b.draggable = true;
     b.ondragstart = () => { dragId = p.id; };
     b.ondragover = e => { e.preventDefault(); b.classList.add("drop"); };
@@ -542,7 +618,7 @@
     return b;
   }
 
-  // White one-color app glyphs for the messengers (Simple Icons, CC0); Teams is a plain people glyph.
+  // White one-color app glyphs for the messengers and a few big sites (Simple Icons, CC0); Teams is a plain people glyph.
   const GLYPHS = [
     [/(^|\.)whatsapp\.com$/, "M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z", "#25D366"],
     [/(^|\.)messenger\.com$/, "M12 0C5.24 0 0 4.952 0 11.64c0 3.499 1.434 6.521 3.769 8.61a.96.96 0 0 1 .323.683l.065 2.135a.96.96 0 0 0 1.347.85l2.381-1.053a.96.96 0 0 1 .641-.046A13 13 0 0 0 12 23.28c6.76 0 12-4.952 12-11.64S18.76 0 12 0m6.806 7.44c.522-.03.971.567.63 1.094l-4.178 6.457a.707.707 0 0 1-.977.208l-3.87-2.504a.44.44 0 0 0-.49.007l-4.363 3.01c-.637.438-1.415-.317-.995-.966l4.179-6.457a.706.706 0 0 1 .977-.21l3.87 2.505c.15.097.344.094.491-.007l4.362-3.008a.7.7 0 0 1 .364-.13", "#0084FF"],
@@ -550,6 +626,9 @@
     [/(^|\.)instagram\.com$/, "M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077", "#E4405F"],
     [/(^|\.)claude\.ai$/, "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z", "#D97757"],
     [/(^|\.)teams\.(microsoft|live)\.com$/, "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.5 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM2 19c0-3.3 3.1-6 7-6s7 2.7 7 6v1H2zm15.5-6.5c2.8 0 4.5 1.9 4.5 4.5V19h-4c0-2.4-.9-4.6-2.5-6.2.6-.2 1.3-.3 2-.3z", "#6264A7"],
+    [/(^|\.)github\.com$/, "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12", "#8b949e"],
+    [/^mail\.google\.com$/, "M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z", "#EA4335"],
+    [/(^|\.)youtube\.com$/, "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z", "#FF0000"],
   ];
   // Messenger now lives at facebook.com/messages: that page counts as Messenger, the rest as Facebook.
   const appHost = url => { const u = new URL(url); return /(^|\.)facebook\.com$/.test(u.hostname) && u.pathname.startsWith("/messages") ? "messenger.com" : u.hostname; };
@@ -562,6 +641,7 @@
     b.title = t.url;
     const label = document.createElement("span");
     label.textContent = t.label || t.title || t.url.replace(/^https?:\/\//, "");
+    const iconsOnly = docked() || (S.vertical_tabs && S.tabs_collapsed);
     let fav = null;
     const g = glyph(t.url);
     if (g) fav = glyphEl(g, "fav glyph");
@@ -570,9 +650,9 @@
       fav = document.createElement("img");
       fav.className = "fav";
       fav.src = t.favicon;
-      fav.onerror = () => { fav.remove(); b.classList.add("nofav"); if (S.tabs_collapsed) label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); };
+      fav.onerror = () => { fav.remove(); b.classList.add("nofav"); if (iconsOnly) label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); };
     } else b.classList.add("nofav");
-    if (S.vertical_tabs && S.tabs_collapsed) { b.title = (t.title || t.url); if (!fav) label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); }
+    if (iconsOnly) { b.title = (t.title || t.url); if (!fav) label.textContent = ((t.title || "").replace(/^\(\d+\+?\)\s*/, "") || t.url.replace(/^https?:\/\/(www\.)?/, "")).charAt(0); }
     const x = document.createElement("button");
     x.className = "x";
     x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -689,7 +769,7 @@
       prev = t.group;
       out.push(tabButton(p, t));
     }
-    if (p.comms) {
+    if (p.comms && !docked()) { // with the dock, Home shows the same
       const h = document.createElement("div");
       h.className = "tab pinned home" + (p.selected_tab ? "" : " sel");
       h.title = "Comms dashboard";
@@ -721,6 +801,7 @@
       b.onclick = () => { send({ cmd: "set_tab_group", pad: p.id, tab: t.id, group: g }); closeMenus(); };
       return b;
     }));
+    $("padopts").style.display = docked() ? "block" : "none";
     $("ungroup").style.display = t.group ? "block" : "none";
     $("newgroup").value = "";
   }
@@ -744,17 +825,17 @@
     return svg;
   }
   function renderHome() {
-    if (document.activeElement && document.activeElement.closest(".hfav")) return; // typing a favorite: don't wipe it
-    const col = el("div", "hcol");
+    if (document.activeElement && document.activeElement.closest(".hfav, .hfind")) return; // typing a favorite or a search: don't wipe it
+    const dock = docked(), col = el("div", dock ? "hdock" : "hcol");
     const go = (p, t) => () => { send({ cmd: "select_pad", pad: p.id }); if (t) send({ cmd: "select_tab", pad: p.id, tab: t.id }); };
     const needs = S.pads.flatMap(p => p.tabs.filter(t => t.unread || t.attention).map(t => [p, t]));
-    const hero = el("div", "hcard hneeds");
-    hero.append(el("div", "lbl", needs.length ? "Needs you" : "All caught up"));
+    const hero = el("div", dock ? "" : "hcard hneeds");
+    hero.append(dock ? el("h1", "", needs.length ? `${needs.length} ${needs.length === 1 ? "app needs" : "apps need"} you` : "All caught up") : el("div", "lbl", needs.length ? "Needs you" : "All caught up"));
     for (const [p, t] of needs.slice(0, 5)) {
-      const r = el("div", "hn"); r.onclick = go(p, t);
+      const r = el(dock ? "button" : "div", "hn"); r.onclick = go(p, t);
       const n = NOTES[t.id], txt = el("div", "hnt");
       txt.append(el("b", "", n ? n.title : appName(t)), el("div", "dsub", n ? n.body : p.name));
-      r.append(appIcon(t, 38), txt, t.unread ? el("span", "badge", t.unread > 99 ? "99+" : t.unread) : el("span", "hdot"));
+      r.append(appIcon(t, dock ? 30 : 38), txt, t.unread ? el("span", dock ? "hcount" : "badge", t.unread > 99 ? "99+" : t.unread) : el("span", "hdot"));
       hero.append(r);
     }
     col.append(hero);
@@ -826,6 +907,18 @@
       }
       col.append(dl);
     }
+    if (dock) { // the dock already lists every pad
+      const find = el("div", "hfind"), inp = el("input"); inp.placeholder = "Search or type an address"; inp.spellcheck = false; inp.setAttribute("aria-label", inp.placeholder);
+      inp.onkeydown = e => {
+        const u = inp.value.trim();
+        if (e.key === "Escape") inp.blur();
+        if (e.key !== "Enter" || !u) return;
+        inp.blur(); send({ cmd: "add_pad", url: u });
+      };
+      find.append(inp); col.append(find, updRow());
+      $("empty").replaceChildren(col);
+      return;
+    }
     col.append(el("div", "lbl hall", "All pads"));
     for (const p of S.pads) {
       const r = el("div", "hcard hp"); r.onclick = go(p);
@@ -873,6 +966,7 @@
     SPEEDS.push(list.filter(d => d.status === "running").reduce((n, d) => n + (d.speed || 0), 0));
     if (SPEEDS.length > 60) SPEEDS.shift();
     if (S.home && S.home_view !== "downloads") renderHome();
+    $("more").classList.toggle("on", list.some(d => d.status === "running"));
     $("dl").classList.toggle("on", list.some(d => d.status === "running"));
     $("dlempty").style.display = list.length ? "none" : "block";
     $("dllist").replaceChildren(...list.map(dlRow));
@@ -964,6 +1058,20 @@
     const opts = [["Best quality", 0], ...r.heights.map(h => [h >= 2160 ? "4K (" + h + "p)" : h + "p", h])].map(([label, h]) => { const b = el("button", "", label); b.onclick = pick(h); return b; });
     m.replaceChildren(title, ...opts);
   };
+  $("dockset").onclick = () => { send({ cmd: "set_dock", on: S.dock === false }); closeMenus(); };
+  $("more").onclick = () => { if ($("moremenu").classList.contains("open")) closeMenus(); else openMenu($("moremenu"), $("more")); };
+  $("mbell").onclick = () => { $("bell").click(); closeMenus(); };
+  $("mdl").onclick = () => { closeMenus(); showDownloads(); };
+  $("mgear").onclick = () => $("gear").click();
+  $("dname").onclick = () => editActiveAddress();
+  $("dclose").onclick = () => { const p = cur(); if (p && p.selected_tab) send({ cmd: "close_tab", pad: p.id, tab: p.selected_tab }); };
+  // The open pad's own icon gives way to its tabs, so its menu is reached from theirs.
+  $("padopts").onclick = () => { const p = cur(); if (p) openPadMenu(p, $("tabs")); };
+  // Same buttons, other places: with the dock, Stay and Tuck sit in the top line and the tabs in the dock.
+  function placeDock(on) {
+    if (on === ($("stay").parentNode === $("bar"))) return;
+    if (on) $("bar").append($("stay"), $("tuck")); else $("upd").before($("stay"), $("tuck"));
+  }
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
   $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
@@ -1012,7 +1120,7 @@
   window.render = state => {
     mergeCounts(state);
     S = state;
-    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (!S.home && !S.vertical_tabs && cur() && (cur().comms ? S.comms_pill !== false : S.pads_pill) ? " pill" : "") + (S.color_icons ? " coloricons" : "");
+    document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (docked() ? " dock" : !S.home && !S.vertical_tabs && cur() && (cur().comms ? S.comms_pill !== false : S.pads_pill) ? " pill" : "") + (S.color_icons ? " coloricons" : "");
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     renderMaterials();
@@ -1021,10 +1129,21 @@
     const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };
     const dir = S.edge === "top" || S.edge === "bottom" ? S.edge : side();
     $("tuck").firstChild.innerHTML = `<path d="${TUCK[dir]}"/>`;
+    placeDock(docked());
+    $("dtitle").before(TABS); // out of the dock before its pads are rebuilt
     $("pads").replaceChildren(...S.pads.map(padButton));
     $("stay").classList.toggle("on", S.stay);
     const p = cur();
     $("tabs").replaceChildren(...(p && !S.home ? tabRow(p) : []));
+    if (docked()) {
+      const open = p && !S.home, t = open && p.tabs.find(x => x.id === p.selected_tab);
+      if (open && p.tabs.length) $("pads").children[S.pads.indexOf(p)].replaceWith(TABS);
+      $("dname").textContent = t ? appName(t) : open ? p.name : "";
+      $("dtitle").style.visibility = t ? "visible" : "hidden";
+      $("dclose").style.display = t && !t.pinned && !(p.locked || []).includes(t.id) ? "" : "none";
+      $("pads").classList.remove("over");
+      $("pads").classList.toggle("over", $("pads").scrollWidth > $("pads").clientWidth + 1);
+    }
     // The open tab gets the room the other tabs' icons don't need.
     // The pill is 1.44x, or less in a panel too narrow for it at that size.
     const bar = $("bar"); bar.style.zoom = "";
@@ -1034,7 +1153,7 @@
       bar.style.zoom = Math.max(1, Math.min(1.44, room / bar.scrollWidth));
     }
     // The open tab's name, when longer than the tab: shown twice in a loop that scrolls by (about 30px a second).
-    document.querySelectorAll("body:not(.vtabs) .tab.sel > span:not(.badge):not(.fav)").forEach(l => {
+    if (!docked()) document.querySelectorAll("body:not(.vtabs) .tab.sel > span:not(.badge):not(.fav)").forEach(l => {
       if (l.scrollWidth <= l.clientWidth + 1) return;
       const t = l.textContent, i = document.createElement("i");
       i.textContent = t + "\u2003\u2022\u2003" + t + "\u2003\u2022\u2003";
@@ -1044,6 +1163,10 @@
     $("tabs").style.setProperty("--others", $("tabs").querySelectorAll(".tab:not(.sel):not(.hid)").length);
     $("tabs").querySelector(".tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
+    $("dockset").className = docked() ? "chk" : "";
+    $("dockset").style.display = S.vertical_tabs ? "none" : "";
+    $("cpill").style.display = $("ppill").style.display = docked() ? "none" : ""; // the dock replaces the pill
+    $("mbell").style.display = p && !S.home ? "" : "none"; $("mbell").className = p && p.notifications ? "chk" : "";
     $("cpill").className = S.comms_pill !== false ? "chk" : "";
     $("ppill").className = S.pads_pill ? "chk" : "";
     $("coloricons").className = S.color_icons ? "chk" : "";
@@ -1099,6 +1222,24 @@
     });
   });
   bar.addEventListener("mouseleave", () => { for (const el of bar.querySelectorAll(".icon, .tab")) el.style.transform = ""; });
+})();
+// The dock grows the same way. Margins make the room, so the tabs' background widens with them; distances
+// are measured from where the icons rest, or they would chase the pointer.
+(() => {
+  const dock = document.getElementById("strip"), on = () => document.body.classList.contains("dock") && !dock.querySelector("#pads.over");
+  const all = () => [...dock.querySelectorAll(".pad, .tab, .icon")].filter(el => el.offsetWidth);
+  let items = [], rest = [];
+  const reset = () => { for (const el of all()) el.style.transform = el.style.margin = ""; items = []; };
+  dock.addEventListener("mousemove", e => {
+    if (!on()) return reset();
+    if (!items.length || items.some(el => !el.isConnected)) { items = all(); rest = items.map(el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; }); }
+    items.forEach((el, i) => {
+      const d = Math.abs(e.clientX - rest[i]) / 70, s = d < 1 ? 1 + 0.4 * (1 + Math.cos(Math.PI * d)) / 2 : 1;
+      el.style.transform = s > 1.005 ? `scale(${s.toFixed(3)})` : ""; el.style.margin = s > 1.005 ? `0 ${(el.offsetWidth * (s - 1) / 2).toFixed(1)}px` : "";
+    });
+  });
+  dock.addEventListener("mouseleave", reset);
+  addEventListener("mousemove", e => { if (items.length && !dock.contains(e.target)) reset(); }); // a missed leave
 })();
 </script>
 </body>

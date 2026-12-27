@@ -232,8 +232,8 @@ impl App {
         let px = |v: f64| (v * self.scale).round() as i32;
         let w = px(w.max(360.0)).min(self.win.0 - layout::GRIP * 2);
         let x = px(x).clamp(layout::GRIP, (self.win.0 - w - layout::GRIP).max(layout::GRIP));
-        // Just under the top bar (vertical tabs), or just above the bottom tab pill.
-        let y = if self.pill() { self.win.1 - px(layout::PILL_H as f64 + 36.0) } else { px(layout::TABBAR_H as f64 + 2.0) };
+        // Just under the top bar (one dock, vertical tabs), or just above the bottom tab pill.
+        let y = if self.dock() { px(layout::DOCK_TOP_H as f64 + 2.0) } else if self.pill() { self.win.1 - px(layout::PILL_H as f64 + 36.0) } else { px(layout::TABBAR_H as f64 + 2.0) };
         let r = Rect { x, y, w, h: px(34.0) };
         // JSON is valid JS; "</" can't end the script early once escaped.
         let js = |v: String| v.replace("</", "<\\/");
@@ -545,7 +545,15 @@ impl App {
     /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
         let st = &self.session.settings;
+        if self.dock() {
+            return layout::dock_content(self.win.0, self.win.1);
+        }
         layout(st.edge, self.win.0, self.win.1, layout::tab_column(st), self.pill()).content
+    }
+
+    /// Pads and tabs in one dock; vertical tabs keep the side strip.
+    fn dock(&self) -> bool {
+        self.session.settings.dock && layout::tab_column(&self.session.settings) == 0
     }
 
     /// Tabs across, with the pill chosen for this pad (Comms and other pads each have a switch):
@@ -771,6 +779,7 @@ impl App {
             Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
             Command::SetCommsPill { on } => s.settings.comms_pill = on,
             Command::SetPadsPill { on } => s.settings.pads_pill = on,
+            Command::SetDock { on } => s.settings.dock = on,
             Command::SetColorIcons { on } => s.settings.color_icons = on,
             Command::SetMaterial { material } => {
                 s.settings.material = material;

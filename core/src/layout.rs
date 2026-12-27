@@ -73,6 +73,16 @@ pub fn layout(edge: Edge, w: i32, h: i32, tab_col: i32, pill: bool) -> Layout {
     }
 }
 
+/// One dock: a slim bar on top (page name, back, shields) and the dock along the bottom.
+pub const DOCK_TOP_H: i32 = 36;
+/// A 60px dock 10px off the bottom, with room above it for the icons to grow.
+pub const DOCK_H: i32 = 80;
+
+/// The page area with the dock on: the full width between the two bars.
+pub fn dock_content(w: i32, h: i32) -> Rect {
+    Rect { x: GRIP, y: DOCK_TOP_H, w: (w - GRIP * 2).max(0), h: (h - DOCK_TOP_H - DOCK_H).max(0) }
+}
+
 /// Space between split-view panes.
 pub const SPLIT_GAP: i32 = 8; // wide enough to grab and drag
 
@@ -173,6 +183,12 @@ mod tests {
         let l = layout(Edge::Right, 480, 1000, 0, false);
         assert_eq!((l.tabbar.y, l.content.y), (0, 44), "other pads: the bar on top");
         assert_eq!(layout(Edge::Right, 480, 1000, TABCOL_W, true).content.y, 44, "vertical tabs keep the top bar");
+    }
+
+    #[test]
+    fn dock_gives_the_page_the_full_width() {
+        assert_eq!(dock_content(480, 720), Rect { x: 5, y: 36, w: 470, h: 604 });
+        assert_eq!(dock_content(4, 50), Rect { x: 5, y: 36, w: 0, h: 0 });
     }
 
     #[test]
