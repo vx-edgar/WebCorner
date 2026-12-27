@@ -22,7 +22,8 @@ jobs:
         include:
           # Both Mac targets build on an Apple Silicon runner; Xcode cross-compiles Intel.
           - { os: macos-latest, target: aarch64-apple-darwin, arch: aarch64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, arch: x64 }
+          # Intel Mac paused (Edgar, 2026-12-27): uncomment to build it again.
+          # - { os: macos-latest, target: x86_64-apple-darwin, arch: x64 }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, arch: x64 }
     runs-on: ${{ matrix.os }}
     steps:
