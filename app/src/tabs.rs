@@ -546,6 +546,9 @@ fn build_view(
     crate::platform::attach_shields(&view, shields);
     crate::platform::attach_keys(&view, proxy);
     crate::platform::full_frame_rate(&view);
+    if comms {
+        crate::platform::keep_awake(&view);
+    }
     Ok(view)
 }
 

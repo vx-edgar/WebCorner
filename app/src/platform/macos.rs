@@ -254,6 +254,35 @@ pub fn edit_menu() {
 /// WebKit holds pages in apps near 60 fps; only Safari turns that off. Turn off the same WebKit
 /// feature ("PreferPageRenderingUpdatesNear60FPSEnabled") so pages follow 120 Hz ProMotion screens.
 /// shortcut: private WebKit API (fine unsigned, never App Store); if Apple renames it this does nothing.
+/// Comms pages run at full speed while hidden. WebKit slows hidden pages (timers throttled, their
+/// process napped), and WebPad's panel is hidden most of the time, so WhatsApp, opened hidden at
+/// launch, sat almost idle until shown and took minutes to start (seen on Edgar's Mac).
+/// shortcut: WebKit's private WKPreferences setters, skipped where missing; recheck after macOS updates.
+pub fn keep_awake(view: &wry::WebView) {
+    use objc2::runtime::{AnyObject, Bool, Sel};
+    use objc2::{msg_send, sel};
+    use wry::WebViewExtMacOS;
+    let wv = view.webview();
+    unsafe {
+        let config: *mut AnyObject = msg_send![&*wv, configuration];
+        let prefs: *mut AnyObject = msg_send![config, preferences];
+        let Some(prefs) = prefs.as_ref() else { return };
+        let has = |s: Sel| -> bool {
+            let ok: Bool = msg_send![prefs, respondsToSelector: s];
+            ok.as_bool()
+        };
+        if has(sel!(_setHiddenPageDOMTimerThrottlingEnabled:)) {
+            let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingEnabled: Bool::NO];
+        }
+        if has(sel!(_setHiddenPageDOMTimerThrottlingAutoIncreases:)) {
+            let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingAutoIncreases: Bool::NO];
+        }
+        if has(sel!(_setPageVisibilityBasedProcessSuppressionEnabled:)) {
+            let _: () = msg_send![prefs, _setPageVisibilityBasedProcessSuppressionEnabled: Bool::NO];
+        }
+    }
+}
+
 pub fn full_frame_rate(view: &wry::WebView) {
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::{msg_send, sel};

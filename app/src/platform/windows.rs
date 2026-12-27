@@ -178,6 +178,7 @@ pub fn device_name() -> String {
 
 /// WebView2 already follows the screen's refresh rate.
 pub fn full_frame_rate(_view: &wry::WebView) {}
+pub fn keep_awake(_view: &wry::WebView) {}
 
 /// WebView2 handles Ctrl+C/V itself.
 pub fn edit_menu() {}
