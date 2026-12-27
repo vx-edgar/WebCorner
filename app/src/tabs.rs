@@ -130,6 +130,10 @@ pub fn pdf_fetch_js(url: &str, name: &str) -> String {
 /// PDF files dropped on the tab bar or pad strip open in the PDF pad.
 pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDropEvent) -> bool {
     move |e| match e {
+        wry::DragDropEvent::Enter { .. } => {
+            let _ = proxy.send_event(UserEvent::PagePressed); // an open menu keeps the chrome over the page: close it, so the page gets the drop
+            false
+        }
         wry::DragDropEvent::Drop { paths, .. } if paths.iter().any(|p| is_pdf(p)) => {
             for p in paths.into_iter().filter(|p| is_pdf(p)) {
                 let _ = proxy.send_event(UserEvent::OpenPdf(p, None));
