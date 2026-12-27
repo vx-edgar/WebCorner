@@ -14,6 +14,14 @@ use wry::WebViewExtMacOS;
 /// No Dock icon, no menu bar takeover.
 pub fn configure_event_loop(el: &mut EventLoop<UserEvent>) {
     el.set_activation_policy(ActivationPolicy::Accessory);
+    // App Nap: with its window hidden for a long time, macOS naps WebPad, slowing its timers (the
+    // edge watch) and letting its pages be suspended, which left a blank, unresponsive panel after
+    // a long idle or sleep (Edgar). Opt out for the app's lifetime; the Mac may still sleep.
+    let activity = objc2_foundation::NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        objc2_foundation::NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+        &NSString::from_str("WebPad watches the screen edge and keeps pages ready"),
+    );
+    std::mem::forget(activity);
 }
 
 pub fn window_builder(b: WindowBuilder) -> WindowBuilder {

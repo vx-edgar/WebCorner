@@ -50,14 +50,21 @@ pub fn install(dir: PathBuf, url: String, proxy: EventLoopProxy<UserEvent>) {
     });
 }
 
-/// Start WebPad again a moment after this one quits (tray menu's Restart).
+/// Start WebPad again once this one has quit (tray menu's Restart). The helper waits for this
+/// process to end, ends it by force after 5 s if it hangs, and only then starts the new one, so two
+/// WebPads never share the same page data (a second one gets blank pages).
 pub fn relaunch() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let pid = std::process::id();
     #[cfg(windows)]
     let c = {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd")
-            .raw_arg(format!("/C ping -n 2 127.0.0.1 >nul & start \"\" \"{}\"", exe.display()))
+        let script = format!(
+            "$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; if ($p -and -not $p.WaitForExit(5000)) {{ Stop-Process -Id {pid} -Force }}; Start-Process -FilePath '{}'",
+            exe.display().to_string().replace('\'', "''")
+        );
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .spawn()
     };
@@ -65,8 +72,10 @@ pub fn relaunch() -> Result<(), String> {
     let c = {
         // macOS: reopen the .app (so it starts as an app, not a bare binary); elsewhere the binary itself.
         let app = exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app"));
-        let (script, arg) = match app { Some(a) => ("sleep 1; open \"$1\"", a.to_path_buf()), None => ("sleep 1; \"$1\" &", exe.clone()) };
-        std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(arg).spawn()
+        let start = if app.is_some() { "open \"$2\"" } else { "\"$2\" &" };
+        let script = format!("i=0; while kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 25 ] && kill -9 \"$1\"; sleep 0.2; done; {start}");
+        let target = app.map(|a| a.to_path_buf()).unwrap_or_else(|| exe.clone());
+        std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(pid.to_string()).arg(target).spawn()
     };
     c.map(|_| ()).map_err(|e| e.to_string())
 }

@@ -992,7 +992,7 @@ impl App {
             UserEvent::Tray(tray::TrayAction::Restart) => {
                 self.save_now(); // the new one opens where this one leaves off
                 match updates::relaunch() {
-                    Ok(()) => *flow = ControlFlow::Exit,
+                    Ok(()) => std::process::exit(0), // saved above; nothing must keep this one alive
                     Err(e) => eprintln!("webpad: could not restart: {e}"),
                 }
             }
@@ -1231,6 +1231,16 @@ pub fn editing_message(body: &str) -> Option<bool> {
 
 fn main() -> wry::Result<()> {
     let data = data_dir();
+    // One WebPad at a time: a second copy (login item + opening the app, or a restart that started
+    // before the old one ended) shares the same page data and shows blank pages. Held until exit.
+    let _ = std::fs::create_dir_all(&data);
+    let lock = std::fs::File::create(data.join("webpad.lock"));
+    if let Ok(f) = &lock {
+        if f.try_lock().is_err() {
+            eprintln!("webpad: already running");
+            return Ok(());
+        }
+    }
     let mut session_path = data.join("session.json");
     let session = match session::load(&session_path) {
         Ok(s) => s,
@@ -1354,7 +1364,9 @@ fn main() -> wry::Result<()> {
     app.sync_tabs();
     app.refresh_ui();
 
-    event_loop.run(move |event, target, flow| match event {
+    event_loop.run(move |event, target, flow| {
+        let _held = &lock;
+        match event {
         Event::NewEvents(StartCause::Init) => {
             app.tray = tray::install(&app.proxy);
             platform::edit_menu();
@@ -1395,5 +1407,5 @@ fn main() -> wry::Result<()> {
         },
         Event::LoopDestroyed => app.save_now(),
         _ => {}
-    });
+    }});
 }
