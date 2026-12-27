@@ -15,7 +15,19 @@ pub struct Tabs {
     rects: HashMap<TabId, Rect>,
     /// Where the visible panes are.
     panes: Vec<Rect>,
+    /// When each view was last on screen; other pads' pages are let go after a while unseen.
+    seen: HashMap<TabId, std::time::Instant>,
+    /// Comms views still loading at full speed while hidden, by when they were built.
+    waking: HashMap<TabId, std::time::Instant>,
+    /// Tabs whose next view is a page brought back (saved at the last quit, or let go): it starts paused.
+    restore: std::collections::HashSet<TabId>,
+    started: bool,
 }
+
+/// Unseen this long, a page outside Comms is let go (it reloads when opened).
+const IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// A Comms page this old has loaded: hidden, it may be slowed again like any hidden page.
+const LOADED: std::time::Duration = std::time::Duration::from_secs(2 * 60);
 
 /// Per-pad storage. macOS: a WKWebsiteDataStore per pad id. Windows: a WebView2 user-data folder per pad.
 pub struct PadContexts {
@@ -209,7 +221,7 @@ impl Tabs {
     }
 
     pub fn new() -> Self {
-        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![] }
+        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![], seen: HashMap::new(), waking: HashMap::new(), restore: Default::default(), started: false }
     }
 
     #[cfg(windows)]
@@ -226,7 +238,33 @@ impl Tabs {
         for t in tabs {
             self.views.remove(t);
             self.rects.remove(t);
+            self.waking.remove(t);
+            self.restore.insert(*t);
         }
+    }
+
+    /// Runs every few seconds: hidden Comms pages that have loaded go back to normal background speed,
+    /// and pages of other pads unseen for IDLE are let go, unless they play sound or video (`playing`).
+    /// True when a view was let go.
+    pub fn tidy(&mut self, s: &Session, playing: &[TabId]) -> bool {
+        let now = std::time::Instant::now();
+        let shown = s.pads.iter().find(|p| Some(p.id) == s.selected_pad && !s.home).map(|p| p.panes()).unwrap_or_default();
+        for t in shown.iter().chain(playing) {
+            self.seen.insert(*t, now);
+        }
+        self.waking.retain(|t, born| {
+            let done = now.duration_since(*born) >= LOADED;
+            if done {
+                if let Some(v) = self.views.get(t) {
+                    crate::platform::keep_awake(v, false);
+                }
+            }
+            !done
+        });
+        let comms: Vec<TabId> = s.pads.iter().filter(|p| p.comms).flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
+        let idle: Vec<TabId> = self.views.keys().filter(|t| !comms.contains(t) && self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE)).copied().collect();
+        self.forget(&idle);
+        !idle.is_empty()
     }
 
     pub fn get(&self, tab: TabId) -> Option<&WebView> {
@@ -250,6 +288,9 @@ impl Tabs {
     /// only the active one is visible; views of closed tabs are dropped.
     pub fn sync(&mut self, window: &Window, s: &Session, content: Rect, ctx: &mut PadContexts, proxy: &EventLoopProxy<UserEvent>) {
         // Closed and hibernated tabs lose their views (and the memory their pages held).
+        if !std::mem::replace(&mut self.started, true) {
+            self.restore.extend(s.pads.iter().flat_map(|p| p.tabs.iter().map(|t| t.id)));
+        }
         let open: std::collections::HashSet<TabId> = s.pads.iter().flat_map(|p| p.tabs.iter().filter(|t| !t.asleep).map(|t| t.id)).collect();
         self.views.retain(|id, _| open.contains(id));
 
@@ -264,17 +305,22 @@ impl Tabs {
             })
             .unwrap_or_default();
         for pad in &s.pads {
-            // Comms keeps every messenger running, so unread counts and notifications stay live.
-            let live: Vec<TabId> = if pad.comms { pad.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect() } else { pad.panes() };
+            // Comms keeps every messenger running, so unread counts and notifications stay live;
+            // other pads load when shown and keep running until tidy lets them go.
+            let live: Vec<TabId> = if pad.comms { pad.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect() } else { pad.panes().into_iter().filter(|t| shown.contains_key(t)).collect() };
             for sel in live {
             if self.views.contains_key(&sel) {
                 continue;
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy, &s.settings.colors.page_js()) {
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), self.restore.remove(&sel), proxy, &s.settings.colors.page_js()) {
                 Ok(v) => {
                     self.views.insert(sel, v);
+                    self.seen.insert(sel, std::time::Instant::now());
+                    if pad.comms {
+                        self.waking.insert(sel, std::time::Instant::now());
+                    }
                 }
                 Err(e) => eprintln!("webpad: could not open tab: {e}"),
             }
@@ -347,6 +393,12 @@ fn chat_counts(body: &str) -> Option<String> {
     Some(serde_json::Value::Object(out).to_string())
 }
 
+/// paused.js, quiet for the next 20 s.
+fn paused_js() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    include_str!("../assets/paused.js").replace("__UNTIL__", &(now + 20_000).to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_view(
     window: &Window,
@@ -356,6 +408,7 @@ fn build_view(
     url: &str,
     content: Rect,
     visible: bool,
+    paused: bool,
     proxy: &EventLoopProxy<UserEvent>,
     colors_js: &str,
 ) -> wry::Result<WebView> {
@@ -430,6 +483,7 @@ fn build_view(
         // In every frame: Meta's sign-in asks for the passkey from inside a frame.
         .with_initialization_script_for_main_only(if cfg!(target_os = "macos") { include_str!("../assets/no-passkeys.js") } else { "" }, false)
         .with_initialization_script_for_main_only(include_str!("../assets/fullscreen.js").replace("__WP_POLY__", if cfg!(target_os = "macos") { "true" } else { "false" }), false)
+        .with_initialization_script_for_main_only(if paused { paused_js() } else { String::new() }, false)
         .with_initialization_script(notify_js)
         .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
         .with_initialization_script(if comms { include_str!("../assets/fb-messages.js") } else { "" })
@@ -547,7 +601,7 @@ fn build_view(
     crate::platform::attach_keys(&view, proxy);
     crate::platform::full_frame_rate(&view);
     if comms {
-        crate::platform::keep_awake(&view);
+        crate::platform::keep_awake(&view, true);
     }
     Ok(view)
 }

@@ -258,10 +258,11 @@ pub fn edit_menu() {
 /// process napped), and WebPad's panel is hidden most of the time, so WhatsApp, opened hidden at
 /// launch, sat almost idle until shown and took minutes to start (seen on Edgar's Mac).
 /// shortcut: WebKit's private WKPreferences setters, skipped where missing; recheck after macOS updates.
-pub fn keep_awake(view: &wry::WebView) {
+pub fn keep_awake(view: &wry::WebView, awake: bool) {
     use objc2::runtime::{AnyObject, Bool, Sel};
     use objc2::{msg_send, sel};
     use wry::WebViewExtMacOS;
+    let slow = Bool::new(!awake);
     let wv = view.webview();
     unsafe {
         let config: *mut AnyObject = msg_send![&*wv, configuration];
@@ -272,13 +273,13 @@ pub fn keep_awake(view: &wry::WebView) {
             ok.as_bool()
         };
         if has(sel!(_setHiddenPageDOMTimerThrottlingEnabled:)) {
-            let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingEnabled: Bool::NO];
+            let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingEnabled: slow];
         }
         if has(sel!(_setHiddenPageDOMTimerThrottlingAutoIncreases:)) {
-            let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingAutoIncreases: Bool::NO];
+            let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingAutoIncreases: slow];
         }
         if has(sel!(_setPageVisibilityBasedProcessSuppressionEnabled:)) {
-            let _: () = msg_send![prefs, _setPageVisibilityBasedProcessSuppressionEnabled: Bool::NO];
+            let _: () = msg_send![prefs, _setPageVisibilityBasedProcessSuppressionEnabled: slow];
         }
     }
 }

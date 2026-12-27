@@ -28,7 +28,7 @@ pub fn set_open_at_login(_on: bool) {}
 pub fn set_opacity(_window: &tao::window::Window, _alpha: f64) {}
 pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
 pub fn full_frame_rate(_view: &wry::WebView) {}
-pub fn keep_awake(_view: &wry::WebView) {}
+pub fn keep_awake(_view: &wry::WebView, _awake: bool) {}
 
 pub fn edit_menu() {}
 pub fn device_name() -> String {

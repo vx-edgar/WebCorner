@@ -516,7 +516,9 @@ impl App {
             let ask = |v: &wry::WebView| {
                 let a = Arc::new(AtomicU8::new(0));
                 let o = a.clone();
-                let _ = v.evaluate_script_with_callback("1", move |r| o.store(if r.trim() == "1" { 1 } else { 2 }, Ordering::Relaxed));
+                // 3: answered, and sound or video is playing.
+                let js = "[...document.querySelectorAll('video,audio')].some(m => !m.paused) ? 3 : 1";
+                let _ = v.evaluate_script_with_callback(js, move |r| o.store(match r.trim() { "1" => 1, "3" => 3, _ => 2 }, Ordering::Relaxed));
                 a
             };
             let chrome = ask(&self.chrome);
@@ -530,6 +532,10 @@ impl App {
             let dead = |a: &Answered| match a.load(Ordering::Relaxed) { 2 => true, 0 => woke, _ => false };
             let dead_tabs: Vec<TabId> = tabs.iter().filter(|(_, a)| dead(a)).map(|(t, _)| *t).collect();
             let chrome_dead = dead(&chrome);
+            let playing: Vec<TabId> = tabs.iter().filter(|(_, a)| a.load(Ordering::Relaxed) == 3).map(|(t, _)| *t).collect();
+            if self.tabs.tidy(&self.session, &playing) {
+                self.sync_tabs();
+            }
             if (chrome_dead || !dead_tabs.is_empty()) && self.last_revive.elapsed() >= Duration::from_secs(30) {
                 self.last_revive = Instant::now();
                 eprintln!("webpad: pages stopped (woke: {woke}); panel reloaded: {chrome_dead}; tabs rebuilt: {}", dead_tabs.len());
