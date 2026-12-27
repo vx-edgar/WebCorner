@@ -273,7 +273,10 @@
   body.dock #strip .pad .glyph svg { stroke:none; }
   body.dock #strip .tab > .x, body.dock #strip .tab:not(.nofav) > span:not(.badge):not(.fav) { display:none; }
   body.dock #strip .tab.nofav > span:not(.badge) { display:block !important; flex:none; font-weight:600; font-size:15px; }
-  body.dock #strip .badge { position:absolute; top:-1px; right:-2px; }
+  body.dock #strip .tab { overflow:visible; } body.dock #strip .badge { position:absolute; top:-1px; right:-2px; z-index:1; } /* unread shows whole, over the pill's edge */
+  /* How many tabs a closed pad holds (Edgar's pick 3 of 4, 2026-12-27): grey and square, unlike unread. */
+  .tcount { position:absolute; right:1px; bottom:1px; min-width:14px; height:14px; padding:0 3px; box-sizing:border-box; border-radius:5px; background:var(--surf2); color:var(--fg);
+    font-size:9.5px; line-height:14px; font-weight:600; text-align:center; text-transform:none; }
   body.dock #strip .grp { align-self:center; }
   /* A favicon on the open tab's tile: the tile is the text color, so the icon goes the other way. */
   body.dock:not(.coloricons) #strip .sel img { filter:grayscale(1) contrast(1.2) brightness(.45); }
@@ -600,7 +603,7 @@
     const b = document.createElement("button");
     b.className = "pad" + (p.id === S.selected_pad && !S.home ? " sel" : "");
     b.title = p.name;
-    const letter = () => { b.textContent = (p.name || "?").charAt(0); };
+    const letter = (p.name || "?").charAt(0);
     if (p.comms) {
       b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>';
     } else if (p.favicon && glyph(p.favicon)) {
@@ -608,13 +611,17 @@
     } else if (p.favicon) {
       const img = document.createElement("img");
       img.src = p.favicon;
-      img.onerror = letter;
+      img.onerror = () => img.replaceWith(letter); // the badges stay
       b.appendChild(img);
-    } else letter();
+    } else b.append(letter);
     b.onclick = () => send({ cmd: "select_pad", pad: p.id });
     if (p.pinned) { const k = document.createElement("span"); k.className = "padpin"; k.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>'; b.appendChild(k); }
     if (p.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = p.unread > 99 ? "99+" : p.unread; b.appendChild(n); }
     else if (p.tabs.some(t => t.attention)) { const n = document.createElement("span"); n.className = "badge"; n.style.minWidth = "10px"; n.style.height = "10px"; n.style.padding = "0"; b.appendChild(n); }
+    if (docked() && p.tabs.length) {
+      const n = document.createElement("span"); n.className = "tcount"; n.textContent = p.tabs.length; b.appendChild(n);
+      b.title += p.tabs.length === 1 ? ", 1 tab" : `, ${p.tabs.length} tabs`;
+    }
     // Comms is permanent: it can be renamed but not removed.
     b.oncontextmenu = e => { e.preventDefault(); openPadMenu(p, b); };
     b.draggable = true;
