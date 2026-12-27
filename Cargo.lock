@@ -933,6 +933,8 @@ dependencies = [
  "directories",
  "drift-core",
  "embed-resource",
+ "gdkx11",
+ "gtk",
  "include_dir",
  "librqbit",
  "librqbit-core",
@@ -942,7 +944,10 @@ dependencies = [
  "notify-rust",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
+ "objc2-quartz-core",
  "objc2-web-kit",
  "reqwest",
  "rfd",
@@ -956,6 +961,7 @@ dependencies = [
  "window-vibrancy",
  "windows",
  "wry",
+ "x11-dl",
 ]
 
 [[package]]
@@ -3089,6 +3095,7 @@ dependencies = [
  "bitflags",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
 ]
 

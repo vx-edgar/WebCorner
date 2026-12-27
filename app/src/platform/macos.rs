@@ -369,3 +369,64 @@ pub fn keep_visible(window: &tao::window::Window) {
 pub fn scrollbars(b: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
     b
 }
+
+/// See `App::float_menu`. The mask is two layers: everything but the panes, and the menu.
+pub fn float_chrome(chrome: &wry::WebView, cut: Option<super::Cut>) {
+    use objc2_app_kit::NSView;
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::CGMutablePath;
+    use objc2_quartz_core::{kCAFillRuleEvenOdd, CALayer, CAShapeLayer, CATransaction};
+    let wv = chrome.webview();
+    let view: &NSView = &wv;
+    view.setWantsLayer(true);
+    let Some(layer) = view.layer() else { return };
+    CATransaction::begin();
+    CATransaction::setDisableActions(true); // no fading between the two
+    match &cut {
+        None => unsafe { layer.setMask(None) },
+        Some(c) => {
+            // From the view's coordinates (top-left origin, like the panes') to its layer's.
+            let rect = |x: i32, y: i32, w: i32, h: i32| view.convertRectToLayer(CGRect::new(CGPoint::new(x as f64, y as f64), CGSize::new(w as f64, h as f64)));
+            let shape = |path: &CGMutablePath| {
+                let s = CAShapeLayer::new();
+                s.setPath(Some(path));
+                s.setFillRule(unsafe { kCAFillRuleEvenOdd });
+                s
+            };
+            // Corners can't be rounder than half a side.
+            let rounded = |path: &CGMutablePath, r: &drift_core::layout::Rect, radius: i32| {
+                let k = radius.min(r.w / 2).min(r.h / 2).max(0) as f64;
+                unsafe { CGMutablePath::add_rounded_rect(Some(path), std::ptr::null(), rect(r.x, r.y, r.w, r.h), k, k) };
+            };
+            let around = CGMutablePath::new();
+            unsafe { CGMutablePath::add_rect(Some(&around), std::ptr::null(), rect(0, 0, c.size.0, c.size.1)) };
+            c.panes.iter().for_each(|p| rounded(&around, p, c.pane_radius));
+            let menu = CGMutablePath::new();
+            rounded(&menu, &c.menu, c.menu_radius);
+            let mask = CALayer::new();
+            mask.setFrame(layer.bounds());
+            mask.addSublayer(&shape(&around));
+            mask.addSublayer(&shape(&menu));
+            unsafe { layer.setMask(Some(&mask)) };
+        }
+    }
+    CATransaction::commit();
+    // Above or below the pages. Setting the same subviews in a new order moves them without taking them out.
+    let Some(parent) = (unsafe { view.superview() }) else { return };
+    let mut views = parent.subviews().to_vec();
+    let Some(i) = views.iter().position(|v| std::ptr::eq(&**v, view)) else { return };
+    let me = views.remove(i);
+    // Below the pages is still above the window's material, which is a plain view.
+    let lowest = views.iter().position(|v| v.downcast_ref::<objc2_web_kit::WKWebView>().is_some());
+    let to = if cut.is_some() { views.len() } else { lowest.unwrap_or(views.len()) };
+    if i != to {
+        views.insert(to, me);
+        let focus = view.window().and_then(|w| w.firstResponder());
+        parent.setSubviews(&NSArray::from_retained_slice(&views));
+        if let (Some(w), Some(f)) = (view.window(), focus) {
+            if w.firstResponder().as_deref() != Some(&*f) {
+                w.makeFirstResponder(Some(&f));
+            }
+        }
+    }
+}

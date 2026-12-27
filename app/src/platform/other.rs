@@ -42,3 +42,46 @@ pub fn round_view(_view: &wry::WebView, _w: i32, _h: i32, _radius: i32) {}
 pub fn scrollbars(b: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
     b
 }
+
+/// See `App::float_menu`. GDK doesn't shape wry's window, so X is asked directly.
+pub fn float_chrome(chrome: &wry::WebView, cut: Option<super::Cut>) {
+    use gtk::{cairo, prelude::*};
+    use wry::WebViewExtUnix;
+    use x11_dl::{xfixes::Xlib as XFixes, xlib};
+    thread_local! {
+        static X: Option<(xlib::Xlib, XFixes, *mut xlib::Display)> = (|| {
+            let x = xlib::Xlib::open().ok()?;
+            let d = unsafe { (x.XOpenDisplay)(std::ptr::null()) };
+            (!d.is_null()).then_some((x, XFixes::open().ok()?, d))
+        })();
+    }
+    let Some(w) = chrome.webview().toplevel().and_then(|t| t.window()) else { return };
+    let Ok(xw) = w.clone().downcast::<gdkx11::X11Window>() else { return };
+    let region = cut.map(|c| {
+        let rect = |x, y, w, h| cairo::RectangleInt::new(x, y, w, h);
+        let region = cairo::Region::create_rectangle(&rect(0, 0, c.size.0, c.size.1));
+        for p in c.panes {
+            let _ = region.subtract_rectangle(&rect(p.x, p.y, p.w, p.h));
+        }
+        let _ = region.union_rectangle(&rect(c.menu.x, c.menu.y, c.menu.w, c.menu.h));
+        region
+    });
+    X.with(|x| {
+        let Some((x, fixes, d)) = x else { return };
+        unsafe {
+            let shape = region.as_ref().map_or(0, |r| {
+                let mut rects: Vec<xlib::XRectangle> = (0..r.num_rectangles())
+                    .map(|i| r.rectangle(i))
+                    .map(|r| xlib::XRectangle { x: r.x() as i16, y: r.y() as i16, width: r.width() as u16, height: r.height() as u16 })
+                    .collect();
+                (fixes.XFixesCreateRegion)(*d, rects.as_mut_ptr(), rects.len() as i32)
+            });
+            (fixes.XFixesSetWindowShapeRegion)(*d, xw.xid(), 0, 0, 0, shape);
+            if shape != 0 {
+                (fixes.XFixesDestroyRegion)(*d, shape);
+            }
+            (x.XFlush)(*d);
+        }
+    });
+    if region.is_some() { w.raise() } else { w.lower() }
+}

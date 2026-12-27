@@ -12,5 +12,7 @@
   // composedPath()[0] sees through shadow DOM to the real field.
   addEventListener("focusin", e => { if (isText(e.composedPath()[0])) send(true); }, true);
   addEventListener("focusout", e => { if (isText(e.composedPath()[0])) send(false); }, true);
+  // A click on the page closes WebPad's open menu.
+  addEventListener("pointerdown", () => window.ipc.postMessage('{"pressed":true}'), true);
   addEventListener("pagehide", () => send(false));
 })();

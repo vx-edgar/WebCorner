@@ -13,8 +13,8 @@ pub struct Tabs {
     views: HashMap<TabId, WebView>,
     /// Where each shown view sits in the window (macOS drops arrive in window coordinates).
     rects: HashMap<TabId, Rect>,
-    /// A menu or Settings is open in the chrome: pages stay hidden so they don't cover it.
-    menu_open: bool,
+    /// Where the visible panes are.
+    panes: Vec<Rect>,
 }
 
 /// Per-pad storage. macOS: a WKWebsiteDataStore per pad id. Windows: a WebView2 user-data folder per pad.
@@ -209,7 +209,7 @@ impl Tabs {
     }
 
     pub fn new() -> Self {
-        Tabs { views: HashMap::new(), rects: HashMap::new(), menu_open: false }
+        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![] }
     }
 
     #[cfg(windows)]
@@ -272,7 +272,7 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some() && !self.menu_open, proxy, &s.settings.colors.page_js()) {
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), proxy, &s.settings.colors.page_js()) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                 }
@@ -280,8 +280,8 @@ impl Tabs {
             }
             }
         }
-        // Pages sit in a rounded card inside the panel, like the panel's own corners.
-        let radius = ((crate::material::RADIUS - 4.0) * crate::units::scale_of(window)).round() as i32;
+        self.panes = shown.values().copied().collect();
+        let radius = page_radius(crate::units::scale_of(window));
         for (id, v) in &self.views {
             let at = shown.get(id);
             if let Some(r) = at {
@@ -289,7 +289,7 @@ impl Tabs {
                 let _ = v.set_bounds(crate::units::bounds(*r));
                 crate::platform::round_view(v, r.w, r.h, radius);
             }
-            let _ = v.set_visible(at.is_some() && !self.menu_open);
+            let _ = v.set_visible(at.is_some());
         }
     }
 
@@ -304,16 +304,14 @@ impl Tabs {
         }
     }
 
-    /// Hide or show the active pad's panes (a menu opens over them).
-    pub fn set_panes_visible(&mut self, s: &Session, on: bool) {
-        self.menu_open = !on;
-        let Some(p) = s.pads.iter().find(|p| Some(p.id) == s.selected_pad) else { return };
-        for t in p.panes() {
-            if let Some(v) = self.views.get(&t) {
-                let _ = v.set_visible(on);
-            }
-        }
+    pub fn panes(&self) -> &[Rect] {
+        &self.panes
     }
+}
+
+/// Pages sit in a rounded card inside the panel, like the panel's own corners.
+pub fn page_radius(scale: f64) -> i32 {
+    ((crate::material::RADIUS - 4.0) * scale).round() as i32
 }
 
 /// `{"zoom":1}` from zoom.js: 1 in, -1 out, 0 reset.
@@ -456,6 +454,8 @@ fn build_view(
             );
             if key {
                 let _ = p_ipc.send_event(UserEvent::Ipc(req.body().clone()));
+            } else if req.body() == "{\"pressed\":true}" {
+                let _ = p_ipc.send_event(UserEvent::PagePressed);
             } else if let Some(b) = crate::editing_message(req.body()) {
                 let _ = p_ipc.send_event(UserEvent::PageEditing(b));
             } else if let Some(dir) = zoom_message(req.body()) {

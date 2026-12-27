@@ -421,16 +421,23 @@
   addEventListener("focusin", e => { if (editable(e)) window.ipc.postMessage('{"editing":true}'); });
   addEventListener("focusout", e => { if (editable(e)) window.ipc.postMessage('{"editing":false}'); });
 
-  // Menus overlap the page area, where the page view sits on top; the app hides it while a menu is open.
-  let menuOpen = false;
-  const setMenu = on => { if (on !== menuOpen) { menuOpen = on; window.ipc.postMessage(JSON.stringify({ menu: on })); } };
-  function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); setMenu(false); }
+  // Menus overlap the page area, where the page view sits on top: the app is told where the open menu is
+  // (also when it moves or grows) and shows this page above the others there.
+  let menuAt = "null";
+  const setMenu = () => {
+    const m = document.querySelector(".menu.open"), r = m && m.getBoundingClientRect();
+    const at = JSON.stringify(r ? { x: r.x, y: r.y, w: r.width, h: r.height, r: parseFloat(getComputedStyle(m).borderTopLeftRadius) || 0 } : null);
+    if (at !== menuAt) { menuAt = at; window.ipc.postMessage(`{"menu":${at}}`); }
+    if (r) requestAnimationFrame(setMenu);
+  };
+  function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); setMenu(); }
+  window.closeMenus = closeMenus; // a click on the page
   function openMenu(m, anchor) {
     closeMenus();
     if (docked() && !anchor.offsetWidth) anchor = $("more"); // Downloads and Settings live behind it
     const r = anchor.getBoundingClientRect();
     m.classList.add("open");
-    setMenu(true);
+    requestAnimationFrame(setMenu); // once it is in place
     const w = m.offsetWidth, h = m.offsetHeight;
     if (docked()) { // centred on the button: above the dock, or below the top line
       m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";

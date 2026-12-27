@@ -248,3 +248,31 @@ pub fn scrollbars(b: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
     use wry::WebViewBuilderExtWindows;
     b.with_scroll_bar_style(wry::ScrollBarStyle::FluentOverlay)
 }
+
+/// See `App::float_menu`.
+pub fn float_chrome(chrome: &wry::WebView, cut: Option<super::Cut>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF, RGN_OR};
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_BOTTOM, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+    let hwnd = HWND(chrome.hwnd().0);
+    let place = |after| unsafe {
+        let _ = SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    };
+    let Some(c) = cut else {
+        place(HWND_BOTTOM);
+        unsafe { SetWindowRgn(hwnd, None, true) };
+        return;
+    };
+    unsafe {
+        let all = CreateRectRgn(0, 0, c.size.0, c.size.1);
+        let with = |r: &drift_core::layout::Rect, radius: i32, how| {
+            let part = CreateRoundRectRgn(r.x, r.y, r.x + r.w + 1, r.y + r.h + 1, radius * 2, radius * 2);
+            CombineRgn(Some(all), Some(all), Some(part), how);
+            let _ = DeleteObject(part.into());
+        };
+        c.panes.iter().for_each(|p| with(p, c.pane_radius, RGN_DIFF));
+        with(&c.menu, c.menu_radius, RGN_OR);
+        SetWindowRgn(hwnd, Some(all), true); // the system owns the region from here
+    }
+    place(HWND_TOP);
+}

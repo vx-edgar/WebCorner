@@ -36,6 +36,8 @@ use wry::{WebView, WebViewBuilder};
 pub enum UserEvent {
     Ipc(String),
     PageEditing(bool),
+    /// A mouse press on a page.
+    PagePressed,
     TabUrl(TabId, String),
     TabTitle(TabId, String),
     /// A Comms page's unread chats by kind, as JSON of numbers.
@@ -124,6 +126,8 @@ pub struct App {
     mods: tao::keyboard::ModifiersState,
     /// The address box dropped below a tab, while it's open.
     addr_view: Option<WebView>,
+    /// The open menu or Settings in the chrome, and its corner radius.
+    menu: Option<(Rect, i32)>,
     /// The floating downloads window, while downloads run and the user hasn't closed it.
     widget: Option<widget::Widget>,
     widget_closed: bool,
@@ -260,6 +264,13 @@ impl App {
             }
             Err(e) => eprintln!("webpad: address bar: {e}"),
         }
+    }
+
+    /// The chrome is one page under the page views. While a menu is open it goes above them, cut away
+    /// where they are except for the menu, so the menu floats over the page.
+    fn float_menu(&self) {
+        let cut = self.menu.map(|(menu, r)| platform::Cut { size: self.win, panes: self.tabs.panes(), pane_radius: tabs::page_radius(self.scale), menu, menu_radius: r });
+        platform::float_chrome(&self.chrome, cut);
     }
 
     fn close_address(&mut self) {
@@ -524,6 +535,8 @@ impl App {
                 eprintln!("webpad: pages stopped (woke: {woke}); panel reloaded: {chrome_dead}; tabs rebuilt: {}", dead_tabs.len());
                 if chrome_dead {
                     let _ = self.chrome.load_html(include_str!("../assets/chrome.html"));
+                    self.menu = None;
+                    self.float_menu();
                     self.ui_again = Some(Instant::now() + Duration::from_secs(2));
                 }
                 if !dead_tabs.is_empty() {
@@ -539,6 +552,9 @@ impl App {
         self.tabs.sync(&self.window, &self.session, content, &mut self.pads, &self.proxy);
         if let Some(t) = self.fullscreen {
             self.tabs.fill(t, Rect { x: 0, y: 0, w: self.win.0, h: self.win.1 });
+        }
+        if self.menu.is_some() {
+            self.float_menu(); // pages may have moved, or a new one opened on top
         }
     }
 
@@ -892,11 +908,17 @@ impl App {
                     }
                 } else if let Some(b) = editing_message(&body) {
                     self.editing = b;
-                } else if let Some(open) = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("menu")?.as_bool()) {
-                    self.tabs.set_panes_visible(&self.session, !open);
+                } else if let Some(at) = menu_message(&body, self.scale) {
+                    self.menu = at;
+                    self.float_menu();
                 }
             }
             UserEvent::PageEditing(b) => self.editing = b,
+            UserEvent::PagePressed => {
+                if self.menu.is_some() {
+                    let _ = self.chrome.evaluate_script("closeMenus()");
+                }
+            }
             UserEvent::Notify { tab, id, title, body } => {
                 if self.session.pad_of_tab(tab).is_none() {
                     return;
@@ -1224,6 +1246,18 @@ fn addr_message(body: &str) -> Option<(TabId, String, f64, f64)> {
     Some((a.get("tab")?.as_str()?.parse().ok()?, a.get("url")?.as_str()?.to_string(), a.get("x")?.as_f64()?, a.get("w")?.as_f64()?))
 }
 
+/// `{"menu":{"x":..,"y":..,"w":..,"h":..,"r":..}}` (CSS pixels) or `{"menu":null}` from chrome.html:
+/// where the open menu is, in screen units.
+fn menu_message(body: &str, scale: f64) -> Option<Option<(Rect, i32)>> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let m = v.get("menu")?;
+    if m.is_null() {
+        return Some(None);
+    }
+    let px = |k: &str| Some((m.get(k)?.as_f64()? * scale).round() as i32);
+    Some(Some((Rect { x: px("x")?, y: px("y")?, w: px("w")?, h: px("h")? }, px("r")?)))
+}
+
 /// `{"resize":"nw"}` from chrome.html: a mouse-down on the panel's border.
 fn resize_message(body: &str) -> Option<ResizeDirection> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -1358,6 +1392,7 @@ fn main() -> wry::Result<()> {
         last_downloads_ui: Instant::now(),
         mods: Default::default(),
         addr_view: None,
+        menu: None,
         widget: None,
         widget_closed: false,
         widget_json: None,
@@ -1427,4 +1462,17 @@ fn main() -> wry::Result<()> {
         Event::LoopDestroyed => app.save_now(),
         _ => {}
     }});
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_message_scales_and_clears() {
+        let at = menu_message(r#"{"menu":{"x":10,"y":20.5,"w":100,"h":50,"r":14}}"#, 2.0);
+        assert_eq!(at, Some(Some((Rect { x: 20, y: 41, w: 200, h: 100 }, 28))));
+        assert_eq!(menu_message(r#"{"menu":null}"#, 2.0), Some(None));
+        assert_eq!(menu_message(r#"{"editing":true}"#, 2.0), None);
+    }
 }
