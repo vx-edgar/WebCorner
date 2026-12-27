@@ -40,20 +40,40 @@ jobs:
       - if: hashFiles('app/Cargo.toml') != ''
         run: cargo clippy -p drift --target ${{ matrix.target }} -- -D warnings
 
-      # Packaging: an ad-hoc signed .app in a .dmg on macOS, an NSIS installer on Windows.
+      # Packaging: a signed (WebPad's own certificate, else ad-hoc) .app in a .dmg on macOS, an NSIS installer on Windows.
       - if: hashFiles('app/Cargo.toml') != ''
         run: cargo install cargo-packager --locked --version 0.11.8
       - name: Package (macOS)
         if: runner.os == 'macOS' && hashFiles('app/Cargo.toml') != ''
         shell: bash
+        env:
+          MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+          MAC_SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
         run: |
           set -euo pipefail
           cd app
           cargo packager --release --target ${{ matrix.target }} --formats app
           cd ..
           app=$(find target/packages -maxdepth 2 -name 'WebPad.app' | head -1)
-          codesign --force --deep -s - "$app"
-          codesign -dv "$app" 2>&1 | grep 'Signature=adhoc'
+          # One certificate for every version, so macOS sees updates as the same app: the keychain's
+          # "Always Allow" (WebKit's WebCrypto key, which WhatsApp uses) and other permissions carry over.
+          # Without the secrets, or if signing with it fails, the app is ad-hoc signed as before.
+          signed=
+          if [ -n "${MAC_SIGN_P12:-}" ]; then
+            kc="$RUNNER_TEMP/webpad.keychain-db"
+            security create-keychain -p ci "$kc"
+            security set-keychain-settings "$kc"
+            security unlock-keychain -p ci "$kc"
+            echo "$MAC_SIGN_P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+            security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$MAC_SIGN_PASSWORD" -T /usr/bin/codesign
+            rm "$RUNNER_TEMP/sign.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$kc" >/dev/null
+            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+            id=$(security find-certificate -c "WebPad Self Signing" -Z "$kc" | awk '/SHA-1/ {print $NF}')
+            codesign --force --deep --keychain "$kc" -s "$id" "$app" && signed=1 || echo "::warning::certificate signing failed; ad-hoc instead"
+          fi
+          [ -n "$signed" ] || codesign --force --deep -s - "$app"
+          codesign -dv "$app" 2>&1 | grep -E 'Authority=WebPad Self Signing|Signature=adhoc'
           ver=$(cargo metadata --format-version 1 --no-deps | python3 -c "import json,sys; print([p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='drift'][0])")
           mkdir -p dist dmg-root
           cp -R "$app" dmg-root/
