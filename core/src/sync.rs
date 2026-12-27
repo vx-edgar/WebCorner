@@ -1,6 +1,6 @@
 //! Syncing the whole app (pads, tabs, settings) between computers through a folder the user's cloud
 //! drive already syncs (iCloud Drive, OneDrive, Dropbox). Sign-ins stay on each computer.
-use crate::session::{PadId, Session, TabId};
+use crate::session::{PadId, Session, TabId, PDF_PAD};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -19,6 +19,7 @@ pub struct Shared {
 pub fn shared_view(s: &Session) -> Session {
     let mut c = s.clone();
     c.selected_pad = None;
+    c.pads.retain(|p| p.id != PDF_PAD); // its files are only on this computer
     for p in &mut c.pads {
         p.selected_tab = None;
         for t in &mut p.tabs {
@@ -46,6 +47,8 @@ pub fn adopt(local: &mut Session, remote: Session) {
     let titles: HashMap<_, _> = local.pads.iter().flat_map(|p| &p.tabs).map(|t| (t.id, t.title.clone())).collect();
     let picks: HashMap<_, _> = local.pads.iter().map(|p| (p.id, p.selected_tab)).collect();
     let mut s = remote;
+    s.pads.retain(|p| p.id != PDF_PAD);
+    s.pads.extend(local.pads.iter().find(|p| p.id == PDF_PAD).cloned());
     for p in &mut s.pads {
         p.selected_tab = match picks.get(&p.id) {
             Some(Some(t)) if p.tabs.iter().any(|x| x.id == *t) => Some(*t),
@@ -100,7 +103,7 @@ pub struct Device {
 const DEVICE_PREFIX: &str = "webpad-device-";
 
 pub fn here(s: &Session, now_ms: u64) -> Device {
-    let pad = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id));
+    let pad = s.selected_pad.filter(|id| *id != PDF_PAD).and_then(|id| s.pads.iter().find(|p| p.id == id));
     let tab = pad.and_then(|p| p.selected_tab.and_then(|t| p.tabs.iter().find(|x| x.id == t)));
     Device {
         id: s.settings.device_id.clone(),

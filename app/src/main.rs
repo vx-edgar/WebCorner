@@ -15,6 +15,7 @@ mod videos;
 mod widget;
 
 use drift_core::commands::{self, Command};
+use drift_core::download::Status;
 use drift_core::layout::{self, layout, Rect};
 use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
@@ -60,8 +61,16 @@ pub enum UserEvent {
     DownloadStart { tab: TabId, url: String, name: String },
     /// A download stopped (done, paused or failed); `true` = give it back to the web view.
     DownloadEnded(drift_core::download::DownloadId, bool),
-    /// A local PDF to read in a new tab of the current pad.
-    OpenPdf(PathBuf),
+    /// A local PDF to read in the PDF pad, and the tab it was opened from.
+    OpenPdf(PathBuf, Option<TabId>),
+    /// A page went to a PDF on the web: get it, for the PDF pad.
+    FetchPdf(TabId, String),
+    /// What looked like a PDF couldn't be fetched as one: open it as a page.
+    NotPdf(TabId, String),
+    /// A page finished loading: it may be a PDF whose address doesn't say so.
+    PageLoaded(TabId),
+    /// The page is a PDF shown by the engine, at this address; `true` = it has a page to go back to.
+    PdfPage(TabId, String, bool),
     /// A page asked to open its own blob:/data: file in a new window: save it instead.
     SaveInPage(TabId, String),
     /// A download the web view saved itself finished (or failed): url, file, ok.
@@ -153,6 +162,10 @@ pub struct App {
     devices_json: String,
     /// When the Messenger tab was last sent back from the feed: once in 3 s, so a redirect can't loop.
     bounced: Option<Instant>,
+    /// PDF links that asked for a new tab, by address, and their pad: if it's no PDF, it opens there.
+    pdf_new_tab: std::collections::HashMap<String, session::PadId>,
+    /// Tabs showing a PDF themselves while it's fetched for the PDF pad; `true` = they can go back.
+    pdf_pages: std::collections::HashMap<TabId, bool>,
     /// Kept alive for as long as the icon should stay in the tray.
     tray: Option<tray::Tray>,
     /// The newer release found, if any: version and installer URL.
@@ -308,6 +321,22 @@ impl App {
         self.session.settings.download_dir = Some(folder);
         self.mark_dirty();
         self.refresh_downloads();
+    }
+
+    /// PDFs are for reading: fetch to a cache, then open in the PDF pad; the bar's save button keeps a copy.
+    fn fetch_pdf(&mut self, tab: TabId, url: &str, name: &str) {
+        let dir = data_dir().join("pdf-cache");
+        let _ = std::fs::create_dir_all(&dir);
+        self.downloads.start(url, drift_core::files::unique_path(&dir, name), tab, true);
+    }
+
+    /// Opens a downloaded file (PDFs in the PDF pad, the rest in their own app) or shows it in its folder.
+    fn open_file(&self, path: PathBuf, reveal: bool) {
+        if !reveal && tabs::is_pdf(&path) && path.is_file() {
+            let _ = self.proxy.send_event(UserEvent::OpenPdf(path, None));
+        } else {
+            downloads::open(&path, reveal);
+        }
     }
 
     /// The bar's save button on a PDF tab: a copy of a cached PDF, or a fresh download of a web one.
@@ -617,7 +646,9 @@ impl App {
             Command::RemovePad { pad } => {
                 s.remove_pad(pad);
                 self.sync_tabs(); // drops the pad's views before its data goes
-                self.pads.remove(pad);
+                if pad != session::PDF_PAD {
+                    self.pads.remove(pad);
+                }
             }
             Command::MovePad { pad, to } => s.move_pad(pad, to),
             Command::MoveTab { pad, tab, onto } => s.move_tab(pad, tab, onto),
@@ -634,7 +665,7 @@ impl App {
                         Command::DownloadRemove { .. } => self.videos.remove(id),
                         _ => {
                             if let Some(p) = self.videos.path(id) {
-                                downloads::open(&p, matches!(c, Command::DownloadShow { .. }));
+                                self.open_file(p, matches!(c, Command::DownloadShow { .. }));
                             }
                         }
                     }
@@ -647,7 +678,7 @@ impl App {
                     Command::DownloadRemove { .. } if t => self.torrents.remove(id),
                     _ if t => {
                         if let Some(p) = self.torrents.path(id) {
-                            downloads::open(&p, matches!(c, Command::DownloadShow { .. }));
+                            self.open_file(p, matches!(c, Command::DownloadShow { .. }));
                         }
                     }
                     Command::DownloadPause { .. } => self.downloads.pause(id),
@@ -655,7 +686,7 @@ impl App {
                     Command::DownloadRemove { .. } => self.downloads.remove(id),
                     _ => {
                         if let Some(p) = self.downloads.path(id) {
-                            downloads::open(&p, matches!(c, Command::DownloadShow { .. }));
+                            self.open_file(p, matches!(c, Command::DownloadShow { .. }));
                         }
                     }
                 }
@@ -715,6 +746,7 @@ impl App {
             }
             Command::NewTab { pad } => {
                 // New tabs open Google (Comms keeps its own app), straight into the address bar.
+                let pad = if pad == session::PDF_PAD { s.web_pad(pad) } else { pad };
                 let Some(home) = s.pads.iter().find(|p| p.id == pad).map(|p| if p.comms { p.home_url.clone() } else { session::NEW_TAB_URL.into() }) else { return };
                 s.new_tab(pad, &home);
                 self.sync_tabs();
@@ -751,6 +783,9 @@ impl App {
                 s.select_tab(pad, tab);
             }
             Command::NewActiveTab => {
+                if s.selected_pad == Some(session::PDF_PAD) {
+                    s.web_pad(session::PDF_PAD); // PDFs only: back to where this one came from
+                }
                 let Some(p) = s.selected_pad.and_then(|id| s.pads.iter().find(|p| p.id == id)) else { return };
                 let (pad, home) = (p.id, if p.comms { p.home_url.clone() } else { session::NEW_TAB_URL.into() });
                 s.new_tab(pad, &home);
@@ -786,6 +821,14 @@ impl App {
                 self.close_address();
                 let s = &mut self.session;
                 let Some(url) = session::address_to_url(&url) else { return };
+                if s.pad_of_tab(tab) == Some(session::PDF_PAD) {
+                    let _ = self.proxy.send_event(UserEvent::NewTab(session::PDF_PAD, url));
+                    return;
+                }
+                if session::is_pdf_url(&url) && self.tabs.get(tab).is_some() {
+                    let _ = self.proxy.send_event(UserEvent::FetchPdf(tab, url));
+                    return;
+                }
                 s.set_tab_url(tab, &url);
                 if let Some(v) = self.tabs.get(tab) {
                     let _ = v.load_url(&url);
@@ -983,10 +1026,7 @@ impl App {
             }
             UserEvent::DownloadStart { tab, url, name } => {
                 if tabs::is_pdf(std::path::Path::new(&name)) {
-                    // PDF links are for reading: fetch to a cache, open in a tab; the bar's save button keeps a copy.
-                    let dir = data_dir().join("pdf-cache");
-                    let _ = std::fs::create_dir_all(&dir);
-                    self.downloads.start(&url, drift_core::files::unique_path(&dir, &name), tab, true);
+                    self.fetch_pdf(tab, &url, &name);
                 } else if let Some(path) = self.ask_save_path(&name) {
                     self.downloads.start(&url, path, tab, false);
                     self.refresh_downloads();
@@ -995,7 +1035,20 @@ impl App {
             }
             UserEvent::DownloadEnded(id, hand_back) => {
                 let (path, tab, url) = (self.downloads.path(id), self.downloads.tab(id), self.downloads.url(id));
-                if hand_back {
+                let pdf = self.downloads.view_only(id);
+                if pdf.is_some_and(|s| s != Status::Done && (hand_back || s == Status::Failed)) {
+                    // A sign-in, a refusal, or a page about a PDF: the page it came from has the site's cookies.
+                    self.downloads.remove(id);
+                    if let (Some(tab), Some(url), Some(path)) = (tab, url, path) {
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        match self.tabs.get(tab) {
+                            Some(v) => {
+                                let _ = v.evaluate_script(&tabs::pdf_fetch_js(&url, &name));
+                            }
+                            None => self.on_user_event(UserEvent::NotPdf(tab, url), target, flow),
+                        }
+                    }
+                } else if hand_back {
                     // A sign-in page or refusal: the web view downloads it, with the site's cookies, to the same file.
                     self.downloads.remove(id);
                     if let (Some(tab), Some(url), Some(path)) = (tab, url, path) {
@@ -1004,8 +1057,8 @@ impl App {
                             let _ = v.load_url(&url);
                         }
                     }
-                } else if let Some(p) = path.filter(|_| self.downloads.done_view_only(id)) {
-                    let _ = self.proxy.send_event(UserEvent::OpenPdf(p));
+                } else if let Some(p) = path.filter(|_| pdf == Some(Status::Done)) {
+                    let _ = self.proxy.send_event(UserEvent::OpenPdf(p, tab));
                 }
                 self.downloads.save();
                 self.refresh_downloads();
@@ -1055,6 +1108,51 @@ impl App {
                     let _ = v.evaluate_script(&tabs::save_in_page_js(&url));
                 }
             }
+            UserEvent::FetchPdf(tab, url) => {
+                let last = url::Url::parse(&url).ok().and_then(|u| u.path_segments()?.next_back().map(percent_decode)).unwrap_or_default();
+                // The address picks the name: no folders, and always a .pdf.
+                let name: String = last.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).collect();
+                let stem = if tabs::is_pdf(std::path::Path::new(&name)) { &name[..name.len() - 4] } else { &name };
+                let stem = stem.trim_matches(['.', ' ']);
+                self.fetch_pdf(tab, &url, &format!("{}.pdf", if stem.is_empty() { "document" } else { stem }));
+            }
+            UserEvent::NotPdf(tab, url) => {
+                if self.pdf_pages.remove(&tab).is_some() {
+                    return; // the engine already shows it: it stays there
+                }
+                if let Some(pad) = self.pdf_new_tab.remove(&url) {
+                    self.session.open_link(pad, &url);
+                    self.sync_tabs();
+                    self.refresh_ui();
+                    self.mark_dirty();
+                } else if let Some(v) = self.tabs.get(tab) {
+                    tabs::open_as_page(&url);
+                    // If the site sends it as a download, the web view saves it here and it opens as a PDF.
+                    let dir = data_dir().join("pdf-cache");
+                    tabs::let_view_download(&url, drift_core::files::unique_path(&dir, "document.pdf"));
+                    let _ = v.evaluate_script(&tabs::open_page_js(&url));
+                }
+            }
+            UserEvent::PageLoaded(tab) => {
+                // Only the page on screen, so pages restored in the background don't pull the user away.
+                if self.session.home || self.session.active_tab().is_none_or(|(p, t)| t != tab || p == session::PDF_PAD) {
+                    return;
+                }
+                let p = self.proxy.clone();
+                if let Some(v) = self.tabs.get(tab) {
+                    let js = "document.contentType === 'application/pdf' ? [location.href, history.length > 1] : null";
+                    let _ = v.evaluate_script_with_callback(js, move |r| {
+                        if let Ok(Some((url, back))) = serde_json::from_str::<Option<(String, bool)>>(&r) {
+                            let _ = p.send_event(UserEvent::PdfPage(tab, url, back));
+                        }
+                    });
+                }
+            }
+            UserEvent::PdfPage(tab, url, back) => {
+                if url.starts_with("http") && self.pdf_pages.insert(tab, back).is_none() {
+                    self.on_user_event(UserEvent::FetchPdf(tab, url), target, flow);
+                }
+            }
             UserEvent::ViewDownloadDone(url, mut path, ok) => {
                 // A file the page made itself (WhatsApp, Telegram, Teams): Save as, like their desktop apps.
                 // Cancelled, it stays where it was saved (the download folder).
@@ -1067,7 +1165,7 @@ impl App {
                         }
                     }
                     if tabs::is_pdf(&path) {
-                        let _ = self.proxy.send_event(UserEvent::OpenPdf(path));
+                        let _ = self.proxy.send_event(UserEvent::OpenPdf(path, None));
                         return;
                     }
                 }
@@ -1075,13 +1173,18 @@ impl App {
                 self.refresh_downloads();
                 let _ = self.chrome.evaluate_script("showDownloads()");
             }
-            UserEvent::OpenPdf(path) => {
-                let Some(mut pad) = self.session.selected_pad else { return };
-                // From Comms (a PDF a chat couldn't show): into the Links pad, not among the messengers.
-                if self.session.pads.iter().any(|p| p.id == pad && p.comms) {
-                    pad = self.session.links_pad();
-                }
-                if self.session.new_pdf_tab(pad, &path).is_some() {
+            UserEvent::OpenPdf(path, from) => {
+                if self.session.open_pdf(&path, from).is_some() {
+                    // The tab that showed this PDF itself goes back to its page, or goes.
+                    match from.and_then(|t| Some((t, self.pdf_pages.remove(&t)?))) {
+                        Some((t, true)) => {
+                            if let Some(v) = self.tabs.get(t) {
+                                let _ = v.go_back();
+                            }
+                        }
+                        Some((t, false)) => self.session.drop_pdf_page(t),
+                        None => {}
+                    }
                     let now = self.now_ms();
                     self.reveal.show_now(now);
                     self.sync_tabs();
@@ -1124,6 +1227,11 @@ impl App {
                 }
             }
             UserEvent::NewTab(_, url) if url.starts_with("magnet:") => self.add_torrent(&url),
+            UserEvent::NewTab(pad, url) if session::is_pdf_url(&url) && self.session.pads.iter().any(|p| p.id == pad && p.selected_tab.is_some_and(|t| self.tabs.get(t).is_some())) => {
+                let Some(tab) = self.session.pads.iter().find(|p| p.id == pad).and_then(|p| p.selected_tab) else { return };
+                self.pdf_new_tab.insert(url.clone(), pad);
+                self.on_user_event(UserEvent::FetchPdf(tab, url), target, flow);
+            }
             UserEvent::NewTab(pad, url) => {
                 self.session.open_link(pad, &url);
                 self.sync_tabs();
@@ -1400,6 +1508,8 @@ fn main() -> wry::Result<()> {
         mods: Default::default(),
         addr_view: None,
         menu: None,
+        pdf_new_tab: Default::default(),
+        pdf_pages: Default::default(),
         widget: None,
         widget_closed: false,
         widget_json: None,

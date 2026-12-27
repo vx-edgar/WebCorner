@@ -104,11 +104,11 @@ impl Downloads {
         self.find(id).map(|i| i.d.lock().unwrap().url.clone())
     }
 
-    /// Finished, and fetched only to be read in a tab.
-    pub fn done_view_only(&self, id: DownloadId) -> bool {
-        self.find(id).is_some_and(|i| {
+    /// How a PDF fetched only to be read stands; None for any other download.
+    pub fn view_only(&self, id: DownloadId) -> Option<Status> {
+        self.find(id).and_then(|i| {
             let d = i.d.lock().unwrap();
-            d.view_only && d.status == Status::Done
+            d.view_only.then_some(d.status)
         })
     }
 

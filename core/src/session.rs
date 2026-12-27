@@ -145,6 +145,9 @@ pub struct Tab {
     pub account: Option<uuid::Uuid>,
     /// The user's own name for the tab ("WhatsApp Business"), shown instead of the app's.
     pub label: Option<String>,
+    /// In the PDF pad: the pad and tab the PDF was opened from, to go back to on closing. None = Home.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<(PadId, Option<TabId>)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -289,6 +292,15 @@ pub fn unread(title: &str) -> u32 {
     let inner = t.strip_prefix('(').and_then(|r| r.split_once(')')).map(|(n, _)| n)
         .or_else(|| t.strip_suffix(')').and_then(|r| r.rsplit_once('(')).map(|(_, n)| n));
     inner.and_then(|n| n.trim().trim_end_matches('+').parse().ok()).unwrap_or(0)
+}
+
+/// The PDF pad: every PDF opens here. It exists only while a PDF is open. One fixed id, so its
+/// stored data (pdf.js's page positions) and Ctrl+Z still fit when it comes back.
+pub const PDF_PAD: PadId = uuid::Uuid::from_u128(0x5dfa_9ad0_0000_4000_8000_0000_0000_0001);
+
+/// A web address that looks like a PDF: its path ends in .pdf. (Some are pages about one, like GitHub's.)
+pub fn is_pdf_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.path().to_ascii_lowercase().ends_with(".pdf"))
 }
 
 /// Most tabs split view shows at once.
@@ -481,6 +493,15 @@ impl Session {
     }
 
     pub fn remove_pad(&mut self, id: PadId) {
+        if id == PDF_PAD {
+            // Closing every PDF: the one showing says where to go back to.
+            let last = self.pad_mut(id).and_then(|p| p.selected_tab.or(p.tabs.first().map(|t| t.id)));
+            if let Some(p) = self.pad_mut(id) {
+                p.tabs.retain(|t| Some(t.id) == last);
+                p.split.clear();
+            }
+            return last.into_iter().for_each(|t| self.close_tab(id, t));
+        }
         let Some(i) = self.pads.iter().position(|p| p.id == id && !p.comms && p.pinned_tabs.is_empty()) else { return };
         self.pads.remove(i);
         if self.selected_pad == Some(id) {
@@ -528,7 +549,7 @@ impl Session {
     /// Pin: save the pad's tabs and addresses as they are now; the first one is the pad's address
     /// for new tabs. Unpin forgets them.
     pub fn pin_pad(&mut self, id: PadId, on: bool) {
-        let Some(p) = self.pad_mut(id).filter(|p| !p.comms) else { return };
+        let Some(p) = self.pad_mut(id).filter(|p| !p.comms && p.id != PDF_PAD) else { return };
         p.pinned_tabs = if on { p.tabs.iter().map(|t| (t.id, t.url.clone())).collect() } else { Vec::new() };
         if let Some((_, url)) = p.pinned_tabs.first() {
             p.home_url = url.clone();
@@ -536,13 +557,40 @@ impl Session {
     }
 
     /// A link a page opened in a new window. From Comms it leaves Comms: a new tab in the pad WebPad
-    /// made for Comms links (the last one still open), else a new such pad. Elsewhere: same pad.
+    /// made for Comms links (the last one still open), else a new such pad. From a PDF: the pad the
+    /// PDF came from. Elsewhere: same pad.
     pub fn open_link(&mut self, pad: PadId, url: &str) -> Option<TabId> {
-        if !self.pads.iter().any(|p| p.id == pad && p.comms) {
-            return self.new_tab(pad, url);
-        }
-        let target = self.links_pad();
+        let target = self.web_pad(pad);
         self.new_tab(target, url)
+    }
+
+    /// The pad for a web page opened from `pad`, selected if it's another one: Comms and the PDF pad
+    /// keep to their own.
+    pub fn web_pad(&mut self, pad: PadId) -> PadId {
+        let mut to = pad;
+        if pad == PDF_PAD {
+            // The PDF may itself have come from another PDF.
+            let mut tab = self.pads.iter().find(|p| p.id == pad).and_then(|p| p.selected_tab);
+            for _ in 0..self.pads.iter().find(|p| p.id == pad).map_or(0, |p| p.tabs.len()) {
+                match tab.and_then(|t| self.tab_mut(t)).and_then(|t| t.from) {
+                    Some((PDF_PAD, t)) => tab = t,
+                    Some((p, _)) => {
+                        to = p;
+                        break;
+                    }
+                    None => break,
+                }
+            }
+        }
+        match self.pads.iter().find(|p| p.id == to && p.id != PDF_PAD && !p.comms) {
+            Some(_) if to != pad => {
+                self.selected_pad = Some(to);
+                self.home = false;
+                to
+            }
+            Some(_) => to,
+            None => self.links_pad(),
+        }
     }
 
     /// The pad WebPad made for things opened from Comms (the last one still open, else a new one), selected.
@@ -571,16 +619,66 @@ impl Session {
         Some(id)
     }
 
-    /// A tab showing a local PDF (a downloaded or dropped file). Other files are refused.
-    pub fn new_pdf_tab(&mut self, pad: PadId, path: &Path) -> Option<TabId> {
+    /// Show a local PDF (a downloaded or dropped file) in the PDF pad, made if it isn't there. `from` is
+    /// the tab it was opened from; None = whatever is showing. Other files are refused.
+    pub fn open_pdf(&mut self, path: &Path, from: Option<TabId>) -> Option<TabId> {
         let is_pdf = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
         let url = url::Url::from_file_path(path).ok().filter(|_| is_pdf)?.to_string();
-        let p = self.pad_mut(pad)?;
-        let tab = new_tab_at(url);
+        let showing = self.pads.iter().find(|p| Some(p.id) == self.selected_pad && !self.home).map(|p| (p.id, p.selected_tab));
+        let from = from.and_then(|t| Some((self.pad_of_tab(t)?, Some(t)))).or(showing);
+        let tab = Tab { from, ..new_tab_at(url) };
         let id = tab.id;
+        let p = self.pdf_pad();
         p.tabs.push(tab);
         p.selected_tab = Some(id);
+        self.selected_pad = Some(PDF_PAD);
+        self.home = false;
         Some(id)
+    }
+
+    fn pdf_pad(&mut self) -> &mut Pad {
+        let i = self.pads.iter().position(|p| p.id == PDF_PAD).unwrap_or_else(|| {
+            self.pads.push(Pad { id: PDF_PAD, name: "PDFs".into(), ..Pad::default() });
+            self.pads.len() - 1
+        });
+        &mut self.pads[i]
+    }
+
+    /// A PDF was just closed: the PDF pad goes once it's empty and, if that PDF was `showing`, back to
+    /// where it was opened from. If that's gone: the other open PDFs, else Home.
+    fn after_pdf(&mut self, from: Option<(PadId, Option<TabId>)>, showing: bool) {
+        let empty = self.pads.iter().any(|p| p.id == PDF_PAD && p.tabs.is_empty());
+        if empty {
+            self.pads.retain(|p| p.id != PDF_PAD);
+        }
+        if showing {
+            match from.filter(|(pad, _)| self.pads.iter().any(|p| p.id == *pad)) {
+                Some((pad, tab)) => {
+                    self.select_pad(pad);
+                    if let Some(t) = tab {
+                        self.select_tab(pad, t);
+                    }
+                    return;
+                }
+                None if from.is_none() || empty => (self.home, self.home_downloads) = (true, false),
+                None => {}
+            }
+        }
+        if empty && self.selected_pad == Some(PDF_PAD) {
+            self.selected_pad = self.pads.first().map(|p| p.id); // behind Home
+        }
+    }
+
+    /// `tab` showed a PDF by itself, now open in the PDF pad, and has no page to go back to: close it,
+    /// and its pad if that was all it had.
+    pub fn drop_pdf_page(&mut self, tab: TabId) {
+        let Some(pad) = self.pad_of_tab(tab).filter(|p| *p != PDF_PAD) else { return };
+        let n = self.closed.len();
+        self.close_tab(pad, tab);
+        self.closed.truncate(n); // Ctrl+Z shouldn't bring back a duplicate
+        if self.pads.iter().any(|p| p.id == pad && p.tabs.is_empty()) {
+            self.remove_pad(pad);
+        }
     }
 
     pub fn close_tab(&mut self, pad: PadId, tab: TabId) {
@@ -589,16 +687,23 @@ impl Session {
             return; // a pinned pad's saved tabs stay
         }
         let Some(i) = p.tabs.iter().position(|t| t.id == tab) else { return };
+        // Side by side with another PDF: that one stays on screen.
+        let alone = p.selected_tab == Some(tab) && p.panes().len() == 1;
         let t = p.tabs.remove(i);
         if p.selected_tab == Some(tab) {
             p.selected_tab = neighbour(i, p.tabs.len()).map(|j| p.tabs[j].id);
         }
+        let from = t.from;
         // A removed Comms account loses its sign-in data, so it isn't offered back.
         if t.account.is_none() {
             self.closed.push((pad, i, t));
             if self.closed.len() > 20 {
                 self.closed.remove(0);
             }
+        }
+        if pad == PDF_PAD {
+            let showing = alone && !self.home && self.selected_pad == Some(pad);
+            self.after_pdf(from, showing);
         }
     }
 
@@ -619,6 +724,9 @@ impl Session {
     /// Ctrl+Z: the last closed tab comes back where it was, selected.
     pub fn reopen_closed_tab(&mut self) -> Option<TabId> {
         while let Some((pad, i, t)) = self.closed.pop() {
+            if pad == PDF_PAD {
+                self.pdf_pad(); // it went with its last PDF
+            }
             let Some(p) = self.pad_mut(pad) else { continue }; // its pad was removed since
             let id = t.id;
             p.tabs.insert(i.min(p.tabs.len()), t);
@@ -946,16 +1054,87 @@ mod tests {
     }
 
     #[test]
-    fn pdf_tabs_only_for_absolute_pdf_paths() {
+    fn pdfs_open_in_their_own_pad_and_close_back_to_where_they_came_from() {
         let mut s = Session::default();
-        let pad = s.add_pad("a.com").unwrap();
+        s.ensure_comms();
+        let (comms, chat) = (s.pads[0].id, s.pads[0].tabs[2].id);
+        let web = s.add_pad("a.com").unwrap();
+        let (a, b) = (s.pads[1].tabs[0].id, s.new_tab(web, "b.com").unwrap());
         let dir = std::env::temp_dir();
-        let t = s.new_pdf_tab(pad, &dir.join("Report Q4.PDF")).unwrap();
-        let url = &s.pads[0].tabs.iter().find(|x| x.id == t).unwrap().url;
-        assert!(url.starts_with("file://") && url.ends_with("Report%20Q4.PDF"), "{url}");
-        assert_eq!(s.pads[0].selected_tab, Some(t));
-        assert_eq!(s.new_pdf_tab(pad, &dir.join("run.exe")), None);
-        assert_eq!(s.new_pdf_tab(pad, Path::new("relative.pdf")), None);
+        assert_eq!(s.open_pdf(&dir.join("run.exe"), None), None);
+        assert_eq!(s.open_pdf(Path::new("relative.pdf"), None), None);
+        assert_eq!(s.pads.len(), 2, "no PDF, no pad");
+
+        // From a tab that is no longer the one showing.
+        let one = s.open_pdf(&dir.join("Report Q4.PDF"), Some(a)).unwrap();
+        assert_eq!((s.selected_pad, s.active_tab()), (Some(PDF_PAD), Some((PDF_PAD, one))));
+        assert!(s.pads[2].tabs[0].url.ends_with("Report%20Q4.PDF"));
+        s.close_tab(PDF_PAD, one);
+        assert_eq!((s.active_tab(), s.pads.len()), (Some((web, a)), 2), "pad gone, back at the tab");
+
+        // Back to a chat while another PDF stays open.
+        s.select_tab(web, b);
+        let two = s.open_pdf(&dir.join("2.pdf"), None).unwrap();
+        s.select_pad(comms);
+        s.select_tab(comms, chat);
+        let three = s.open_pdf(&dir.join("3.pdf"), Some(chat)).unwrap();
+        s.close_active_tab();
+        assert_eq!((s.active_tab(), s.pads.len()), (Some((comms, chat)), 3));
+        assert_eq!(s.pads[2].selected_tab, Some(two));
+        s.select_pad(web);
+        s.close_tab(PDF_PAD, two); // closed from elsewhere: stay put
+        assert_eq!((s.selected_pad, s.pads.len()), (Some(web), 2));
+
+        // Ctrl+Z brings the pad back too, and it still knows its way.
+        assert_eq!(s.reopen_closed_tab(), Some(two));
+        assert_eq!(s.reopen_closed_tab(), Some(three));
+        s.remove_pad(PDF_PAD);
+        assert_eq!((s.active_tab(), s.pads.len()), (Some((comms, chat)), 2), "closing the whole pad");
+
+        // From Home, and from a tab closed meanwhile.
+        s.home = true;
+        let four = s.open_pdf(&dir.join("4.pdf"), None).unwrap();
+        assert!(!s.home);
+        s.close_tab(PDF_PAD, four);
+        assert!(s.home && s.selected_pad.is_some_and(|p| p != PDF_PAD));
+        s.select_tab(web, b);
+        s.select_pad(web);
+        let five = s.open_pdf(&dir.join("5.pdf"), None).unwrap();
+        s.close_tab(web, b);
+        s.close_tab(PDF_PAD, five);
+        assert_eq!(s.active_tab(), Some((web, a)));
+    }
+
+    #[test]
+    fn web_pages_stay_out_of_the_pdf_pad() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let web = s.add_pad("a.com").unwrap();
+        let dir = std::env::temp_dir();
+        s.open_pdf(&dir.join("1.pdf"), None);
+        s.open_pdf(&dir.join("2.pdf"), None); // from the first PDF
+        let t = s.open_link(PDF_PAD, "https://b.com/").unwrap();
+        assert_eq!(s.active_tab(), Some((web, t)), "a link in a PDF opens where the PDF came from");
+        s.select_pad(s.pads[0].id);
+        s.open_pdf(&dir.join("3.pdf"), None);
+        let t = s.open_link(PDF_PAD, "https://c.com/").unwrap();
+        assert!(s.pads.iter().any(|p| p.links && p.tabs[0].id == t), "never into Comms");
+
+        // A pad opened straight on a PDF goes once the PDF has moved to its own pad.
+        s.pads.retain(|p| p.id != PDF_PAD);
+        s.add_pad("x.com/a.pdf");
+        let page = s.active_tab().unwrap().1;
+        let pdf = s.open_pdf(&dir.join("a.pdf"), Some(page)).unwrap();
+        s.drop_pdf_page(page);
+        assert!(s.pad_of_tab(page).is_none() && s.active_tab() == Some((PDF_PAD, pdf)));
+        s.close_tab(PDF_PAD, pdf);
+        assert!(s.home);
+    }
+
+    #[test]
+    fn pdf_urls() {
+        assert!(is_pdf_url("https://x.com/a/B.PDF?dl=1#page=2"));
+        assert!(!is_pdf_url("https://x.com/view?file=a.pdf") && !is_pdf_url("file:///a.pdf"));
     }
 
     #[test]

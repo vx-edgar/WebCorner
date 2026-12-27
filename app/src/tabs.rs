@@ -2,7 +2,7 @@
 use crate::UserEvent;
 use drift_core::commands::{self, Command};
 use drift_core::layout::Rect;
-use drift_core::session::{Pad, PadId, Session, TabId, Theme};
+use drift_core::session::{is_pdf_url, Pad, PadId, Session, TabId, Theme, PDF_PAD};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoopProxy;
@@ -58,8 +58,13 @@ impl PadContexts {
         #[cfg(not(target_os = "macos"))]
         {
             let dir = self.dir.join(pad.to_string());
+            #[cfg(target_os = "linux")]
+            let first = !self.contexts.contains_key(&pad);
             let ctx = self.contexts.entry(pad).or_insert_with(|| wry::WebContext::new(Some(dir)));
             let b = crate::platform::scrollbars(WebViewBuilder::new_with_web_context(ctx));
+            // WebKitGTK takes the PDF viewer's scheme once per storage, not per page.
+            #[cfg(target_os = "linux")]
+            let b = if first { b.with_custom_protocol(crate::pdfview::SCHEME.into(), |_, r| crate::pdfview::handle(r)) } else { b };
             #[cfg(windows)]
             let b = {
                 use wry::WebViewBuilderExtWindows;
@@ -102,12 +107,32 @@ pub fn is_pdf(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
 }
 
-/// PDF files dropped on the tab bar or pad strip open in a tab.
+thread_local! {
+    /// Addresses ending in .pdf to open as a page, once: WebPad couldn't fetch a PDF from them.
+    static PDF_PAGES: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
+}
+
+pub fn open_as_page(url: &str) {
+    PDF_PAGES.with(|m| m.borrow_mut().insert(url.to_string()));
+}
+
+/// Loads `url` in the page that asked for it: in its frame, if that is where it was.
+pub fn open_page_js(url: &str) -> String {
+    let u = serde_json::Value::from(url);
+    format!("(() => {{ const f = [...document.querySelectorAll('iframe,embed')].find(f => f.src === {u}); if (f) f.src = {u}; else location.href = {u}; }})()")
+}
+
+pub fn pdf_fetch_js(url: &str, name: &str) -> String {
+    let q = |s: &str| serde_json::Value::from(s).to_string();
+    include_str!("../assets/pdf-fetch.js").replace("__NAME__", &q(name)).replace("__URL__", &q(url))
+}
+
+/// PDF files dropped on the tab bar or pad strip open in the PDF pad.
 pub fn pdf_drop_handler(proxy: EventLoopProxy<UserEvent>) -> impl Fn(wry::DragDropEvent) -> bool {
     move |e| match e {
         wry::DragDropEvent::Drop { paths, .. } if paths.iter().any(|p| is_pdf(p)) => {
             for p in paths.into_iter().filter(|p| is_pdf(p)) {
-                let _ = proxy.send_event(UserEvent::OpenPdf(p));
+                let _ = proxy.send_event(UserEvent::OpenPdf(p, None));
             }
             true
         }
@@ -261,8 +286,9 @@ impl Tabs {
             }
             !done
         });
-        let comms: Vec<TabId> = s.pads.iter().filter(|p| p.comms).flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
-        let idle: Vec<TabId> = self.views.keys().filter(|t| !comms.contains(t) && self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE)).copied().collect();
+        // A PDF may hold notes and highlights not saved yet.
+        let keep: Vec<TabId> = s.pads.iter().filter(|p| p.comms || p.id == PDF_PAD).flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
+        let idle: Vec<TabId> = self.views.keys().filter(|t| !keep.contains(t) && self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE)).copied().collect();
         self.forget(&idle);
         !idle.is_empty()
     }
@@ -374,6 +400,13 @@ fn zoom_message(body: &str) -> Option<i32> {
     v.get("zoom")?.as_i64().map(|z| z as i32)
 }
 
+/// `{"notPdf":url}` from pdf-fetch.js. Web addresses only.
+fn not_pdf_message(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let url = v.get("notPdf")?.as_str()?;
+    (url.starts_with("https://") || url.starts_with("http://")).then(|| url.to_string())
+}
+
 /// `{"notify":{"title":..,"body":..}}` from notify.js.
 fn notify_message(body: &str) -> Option<(u64, String, String)> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -440,6 +473,9 @@ fn build_view(
     #[cfg(not(target_os = "macos"))]
     let guard = shields.then(|| std::cell::RefCell::new(drift_core::shields::UpgradeGuard::default()));
     let p_nav = proxy.clone();
+    // The page's own address: loading it again (its first load, a reload) isn't a link to a PDF.
+    let here = std::rc::Rc::new(std::cell::RefCell::new(url.to_string()));
+    let here_load = here.clone();
     builder = builder.with_navigation_handler(move |url| {
         if url.starts_with("magnet:") {
             let _ = p_nav.send_event(UserEvent::DownloadStart { tab, url, name: String::new() });
@@ -449,6 +485,15 @@ fn build_view(
         #[cfg(not(target_os = "macos"))]
         if let Some(u) = guard.as_ref().and_then(|g| g.borrow_mut().decide(&url)) {
             let _ = p_nav.send_event(UserEvent::LoadUrl(tab, u));
+            return false;
+        }
+        if pad == PDF_PAD && (url.starts_with("http://") || url.starts_with("https://")) {
+            let _ = p_nav.send_event(UserEvent::NewTab(pad, url)); // a link in a PDF
+            return false;
+        }
+        let bare = |u: &str| u.split('#').next().unwrap_or(u).to_string();
+        if is_pdf_url(&url) && bare(&url) != bare(&here.borrow()) && !PDF_PAGES.with(|m| m.borrow_mut().remove(&url)) {
+            let _ = p_nav.send_event(UserEvent::FetchPdf(tab, url));
             return false;
         }
         true
@@ -463,7 +508,9 @@ fn build_view(
     // Local PDFs open in the pdf.js viewer with its tools (Windows: Edge's own viewer has them).
     #[cfg(not(windows))]
     let viewer = crate::pdfview::viewer_url(url);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let url = viewer.as_deref().unwrap_or(url);
+    #[cfg(target_os = "macos")]
     let (builder, url) = match &viewer {
         Some(v) => (builder.with_custom_protocol(crate::pdfview::SCHEME.into(), |_, r| crate::pdfview::handle(r)), v.as_str()),
         None => (builder, url),
@@ -497,6 +544,10 @@ fn build_view(
                 let _ = p_ipc.send_event(UserEvent::Fullscreen(tab, on));
                 return;
             }
+            if let Some(url) = not_pdf_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::NotPdf(tab, url));
+                return;
+            }
             if req.body() == r#"{"viewPdf":1}"# {
                 view_ipc.set(true); // the next PDF this page saves opens in a tab, no Save as
                 return;
@@ -525,10 +576,12 @@ fn build_view(
                 // A page that navigates away never reports focusout.
                 PageLoadEvent::Started => {
                     let _ = p_load.send_event(UserEvent::PageEditing(false));
+                    *here_load.borrow_mut() = url;
                 }
                 PageLoadEvent::Finished => {
                     let url = crate::pdfview::file_url(&url).unwrap_or(url); // the tab keeps the file's own address
                     let _ = p_load.send_event(UserEvent::TabUrl(tab, url));
+                    let _ = p_load.send_event(UserEvent::PageLoaded(tab));
                 }
             }
         })
@@ -564,7 +617,7 @@ fn build_view(
                 match path {
                     // A file made in the page goes to main first: it asks where to save it (Save as).
                     Some(path) if ok && is_pdf(&path) && (view_pdf.take() || !(url.starts_with("blob:") || url.starts_with("data:"))) => {
-                        let _ = p.send_event(UserEvent::OpenPdf(path));
+                        let _ = p.send_event(UserEvent::OpenPdf(path, Some(tab)));
                     }
                     Some(path) => {
                         let _ = p.send_event(UserEvent::ViewDownloadDone(url, path, ok));
@@ -613,6 +666,13 @@ mod tests {
         assert_eq!(super::page_url_message(r#"{"pageUrl":"https://www.facebook.com/messages/t/1"}"#).as_deref(), Some("https://www.facebook.com/messages/t/1"));
         assert!(super::page_url_message(r#"{"pageUrl":"https://evil.com/"}"#).is_none());
         assert!(super::page_url_message(r#"{"pageUrl":"javascript:alert(1)"}"#).is_none());
+    }
+
+    #[test]
+    fn not_pdf_only_web_addresses() {
+        assert_eq!(super::not_pdf_message(r#"{"notPdf":"https://x.com/a.pdf"}"#).as_deref(), Some("https://x.com/a.pdf"));
+        assert!(super::not_pdf_message(r#"{"notPdf":"javascript:alert(1)"}"#).is_none());
+        assert!(super::pdf_fetch_js("https://x.com/a.pdf", "a \"b\".pdf").contains(r#"name = "a \"b\".pdf""#));
     }
 
     #[test]
