@@ -517,7 +517,8 @@ impl App {
                 let a = Arc::new(AtomicU8::new(0));
                 let o = a.clone();
                 // 3: answered, and sound or video is playing.
-                let js = "[...document.querySelectorAll('video,audio')].some(m => !m.paused) ? 3 : 1";
+                // 3 also when text typed into the page is still waiting to be sent, so it isn't let go.
+                let js = "[...document.querySelectorAll('video,audio')].some(m => !m.paused) || (window.__wpTyped?.isConnected && (window.__wpTyped.value ?? window.__wpTyped.textContent ?? '').trim()) ? 3 : 1";
                 let _ = v.evaluate_script_with_callback(js, move |r| o.store(match r.trim() { "1" => 1, "3" => 3, _ => 2 }, Ordering::Relaxed));
                 a
             };

@@ -1,5 +1,7 @@
 // Tells WebPad when a text field has focus, so the panel doesn't slide away mid-typing.
 (() => {
+  // The last field typed into, for WebPad's idle check (unsent text keeps the page loaded).
+  addEventListener("input", (e) => { if (e.isTrusted) window.__wpTyped = e.composedPath()[0]; }, true);
   if (!window.ipc) return;
   const TEXT = /^(text|search|email|url|tel|password|number|date|datetime-local|month|week|time)$/;
   const isText = el => {
