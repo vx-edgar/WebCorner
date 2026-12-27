@@ -186,7 +186,14 @@ pub fn drop_js(paths: &[PathBuf], x: i32, y: i32) -> String {
   const el = at();
   fire(el, "dragenter"); fire(el, "dragover");
   // Pages like WhatsApp show a drop zone on dragenter and take the drop there: let it appear first.
-  setTimeout(() => {{ const z = at(); if (z !== el) {{ fire(z, "dragenter"); fire(z, "dragover"); }} fire(z, "drop"); }}, 200);
+  setTimeout(() => {{
+    const z = at(); if (z !== el) {{ fire(z, "dragenter"); fire(z, "dragover"); }}
+    if (!fire(z, "drop")) return; // the page took it
+    // Nobody took the drop: hand the files over as a paste, which WhatsApp and most chat boxes take.
+    const box = document.querySelector('footer [contenteditable="true"]') || (document.activeElement?.isContentEditable || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) ? document.activeElement : null) || document.body;
+    box.focus?.();
+    box.dispatchEvent(new ClipboardEvent("paste", {{ bubbles: true, cancelable: true, composed: true, clipboardData: dt }}));
+  }}, 200);
 }})()"#,
         files = serde_json::Value::from(files)
     )
