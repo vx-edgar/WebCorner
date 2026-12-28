@@ -607,7 +607,7 @@
     const letter = (p.name || "?").charAt(0);
     if (p.comms) {
       b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>';
-    } else if (p.pdf) {
+    } else if (showsPdf(p)) {
       b.innerHTML = PDF_ICON;
     } else if (p.favicon && glyph(p.favicon)) {
       b.append(glyphEl(glyph(p.favicon), "glyph padglyph"));
@@ -637,6 +637,8 @@
 
   // The PDF pad and its tabs: a page with a folded corner, drawn in lines like Home and Comms.
   const PDF_ICON = '<svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6"/></svg>';
+  // A pad open on a PDF shows this, not the icon of its home site.
+  const showsPdf = p => p.pdf || p.tabs.some(t => t.id === p.selected_tab && pdfName(t) !== null);
   const pdfName = t => t.url.startsWith("file:") && /\.pdf$/i.test(t.url) ? decodeURIComponent(t.url.split("/").pop()).replace(/\.pdf$/i, "") : null;
   // White one-color app glyphs for the messengers and a few big sites (Simple Icons, CC0); Teams is a plain people glyph.
   const GLYPHS = [
@@ -944,7 +946,8 @@
     for (const p of S.pads) {
       const r = el("div", "hcard hp"); r.onclick = go(p);
       const ic = el("div", "dic"); ic.style.width = ic.style.height = "28px"; ic.textContent = p.comms ? "💬" : (p.name || "?").charAt(0).toUpperCase();
-      if (!p.comms && p.favicon) { const img = el("img"); img.src = p.favicon; img.style.width = img.style.height = "18px"; img.onload = () => ic.replaceChildren(img); }
+      if (showsPdf(p)) ic.innerHTML = PDF_ICON;
+      else if (!p.comms && p.favicon) { const img = el("img"); img.src = p.favicon; img.style.width = img.style.height = "18px"; img.onload = () => ic.replaceChildren(img); }
       r.append(ic, el("b", "hpn", p.name), el("span", "dsub", `${p.tabs.length} tab${p.tabs.length === 1 ? "" : "s"}`));
       if (p.unread) r.append(el("span", "badge", p.unread > 99 ? "99+" : p.unread));
       col.append(r);

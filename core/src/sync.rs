@@ -48,7 +48,15 @@ pub fn adopt(local: &mut Session, remote: Session) {
     let picks: HashMap<_, _> = local.pads.iter().map(|p| (p.id, p.selected_tab)).collect();
     let mut s = remote;
     s.pads.retain(|p| p.id != PDF_PAD);
-    s.pads.extend(local.pads.iter().find(|p| p.id == PDF_PAD).cloned());
+    let pdfs = local.pads.iter().find(|p| p.id == PDF_PAD).cloned();
+    if let Some(pdfs) = &pdfs {
+        // Moved into the PDF pad here (`gather_pdfs`), still in its old pad there.
+        for p in &mut s.pads {
+            p.tabs.retain(|t| !pdfs.tabs.iter().any(|x| x.id == t.id));
+        }
+        s.pads.retain(|p| !(p.links && p.tabs.is_empty()));
+    }
+    s.pads.extend(pdfs);
     for p in &mut s.pads {
         p.selected_tab = match picks.get(&p.id) {
             Some(Some(t)) if p.tabs.iter().any(|x| x.id == *t) => Some(*t),
@@ -150,6 +158,19 @@ pub fn backup(dir: &Path, s: &Session, now_ms: u64) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pdf_moved_to_the_pdf_pad_does_not_come_back_twice() {
+        let mut a = Session::default();
+        a.ensure_comms();
+        let links = a.links_pad();
+        a.pads.iter_mut().find(|p| p.id == links).unwrap().tabs.push(crate::session::new_tab_at("file:///tmp/1.pdf".into()));
+        let old = a.clone();
+        a.gather_pdfs();
+        adopt(&mut a, old);
+        assert_eq!(a.pads.iter().flat_map(|p| &p.tabs).filter(|t| t.url.ends_with(".pdf")).count(), 1);
+        assert!(!a.pads.iter().any(|p| p.links));
+    }
 
     #[test]
     fn titles_and_selection_dont_count_as_changes() {

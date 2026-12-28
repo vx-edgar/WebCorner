@@ -272,7 +272,7 @@ fn neighbour(i: usize, len: usize) -> Option<usize> {
     if len == 0 { None } else { Some(i.min(len - 1)) }
 }
 
-fn new_tab_at(url: String) -> Tab {
+pub(crate) fn new_tab_at(url: String) -> Tab {
     Tab { id: uuid::Uuid::new_v4(), url, ..Default::default() }
 }
 
@@ -634,6 +634,39 @@ impl Session {
         self.selected_pad = Some(PDF_PAD);
         self.home = false;
         Some(id)
+    }
+
+    /// PDFs opened before there was a PDF pad (0.1.25) move into it from the pads they were left in,
+    /// where they showed that pad's site icon (Google's, for Links). A Links pad left empty goes.
+    pub fn gather_pdfs(&mut self) {
+        let local = |t: &Tab| t.url.starts_with("file:") && t.url.to_ascii_lowercase().ends_with(".pdf");
+        let comms = self.pads.iter().find(|p| p.comms).map(|p| p.id);
+        let (mut moved, mut show) = (Vec::new(), None);
+        for p in self.pads.iter_mut().filter(|p| p.id != PDF_PAD) {
+            let saved: Vec<TabId> = p.pinned_tabs.iter().map(|(t, _)| *t).collect(); // a pinned pad keeps its tabs
+            let (pdfs, rest): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut p.tabs).into_iter().partition(|t| local(t) && !saved.contains(&t.id));
+            p.tabs = rest;
+            if let Some(sel) = p.selected_tab.filter(|s| pdfs.iter().any(|t| t.id == *s)) {
+                p.selected_tab = p.tabs.last().map(|t| t.id);
+                if self.selected_pad == Some(p.id) {
+                    show = Some(sel);
+                }
+            }
+            let back = if p.links && p.tabs.is_empty() { comms } else { Some(p.id) };
+            moved.extend(pdfs.into_iter().map(|t| Tab { pinned: false, group: None, from: back.map(|b| (b, None)), ..t }));
+        }
+        if moved.is_empty() {
+            return;
+        }
+        self.pads.retain(|p| !(p.links && p.tabs.is_empty()));
+        let pdfs = self.pdf_pad();
+        pdfs.selected_tab = show.or(pdfs.selected_tab).or(moved.last().map(|t| t.id));
+        pdfs.tabs.extend(moved);
+        if show.is_some() {
+            self.selected_pad = Some(PDF_PAD);
+        } else if self.selected_pad.is_some_and(|s| !self.pads.iter().any(|p| p.id == s)) {
+            self.selected_pad = comms;
+        }
     }
 
     fn pdf_pad(&mut self) -> &mut Pad {
@@ -1129,6 +1162,33 @@ mod tests {
         assert!(s.pad_of_tab(page).is_none() && s.active_tab() == Some((PDF_PAD, pdf)));
         s.close_tab(PDF_PAD, pdf);
         assert!(s.home);
+    }
+
+    #[test]
+    fn older_pdf_tabs_move_into_the_pdf_pad() {
+        let mut s = Session::default();
+        s.ensure_comms();
+        let comms = s.pads[0].id;
+        let web = s.add_pad("a.com").unwrap();
+        let site = s.pads[1].tabs[0].id;
+        let pdf = |n: &str| new_tab_at(format!("file:///tmp/{n}.pdf"));
+        let (one, two) = (pdf("1"), pdf("2"));
+        let (a, b) = (one.id, two.id);
+        s.pad_mut(web).unwrap().tabs.push(one);
+        let links = s.links_pad();
+        s.pad_mut(links).unwrap().tabs.push(two);
+        s.pad_mut(links).unwrap().selected_tab = Some(b);
+        s.gather_pdfs();
+        assert!(!s.pads.iter().any(|p| p.links), "the emptied Links pad goes");
+        assert_eq!(s.active_tab(), Some((PDF_PAD, b)), "still looking at the same PDF");
+        assert_eq!(s.pads[1].tabs.iter().map(|t| t.id).collect::<Vec<_>>(), [site]);
+        let once = s.clone();
+        s.gather_pdfs();
+        assert_eq!(s, once);
+        s.close_tab(PDF_PAD, b);
+        assert_eq!(s.selected_pad, Some(comms));
+        s.close_tab(PDF_PAD, a);
+        assert!(s.pads.iter().all(|p| p.id != PDF_PAD));
     }
 
     #[test]

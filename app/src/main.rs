@@ -1418,6 +1418,7 @@ fn main() -> wry::Result<()> {
     };
     let mut session = session;
     session.ensure_comms();
+    session.gather_pdfs();
     tabs::set_download_dir(session.settings.download_dir.clone());
     if session.settings.device_id.is_empty() {
         session.settings.device_id = session::PadId::new_v4().to_string();
