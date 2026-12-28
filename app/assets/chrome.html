@@ -81,7 +81,9 @@
   .hcard .lbl { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
   .hneeds { padding:18px; background:linear-gradient(150deg, color-mix(in srgb, var(--acc) 30%, transparent), var(--card)); }
   .hn { display:flex; align-items:center; gap:12px; margin-top:12px; cursor:pointer; } .hn .badge { position:static; }
-  .hnt { flex:1; min-width:0; font-size:15px; } .hnt > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hnt .dsub { font-size:12px; }
+  .hnt { flex:1; min-width:0; font-size:15px; } .hnt .dsub { font-size:12px; }
+  /* A name too long for its row fades out before the number, and rolls by like a tab's name while the pointer is on the row. */
+  .hnt > *, .hpn { display:block; overflow:hidden; white-space:nowrap; -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); }
   .hsplit { display:flex; align-items:center; justify-content:space-between; gap:8px; } .hacc { color:var(--acc); }
   .spark { display:block; width:100%; height:44px; margin-top:8px; } .spark polyline { fill:none; stroke:#e0a96d; stroke-width:2; vector-effect:non-scaling-stroke; }
   .hdl { margin-top:10px; font-size:12px; } .hdlname span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -96,7 +98,7 @@
   .hfav:hover .x { display:block; } .hfav .x:hover { color:var(--fg); }
   .hfav input { width:100%; box-sizing:border-box; font-size:11px; }
   .hp { display:flex; align-items:center; gap:10px; padding:10px 12px; cursor:pointer; } .hp:hover { background:var(--card2); }
-  .hpn { flex:1; } .hp .badge { position:static; }
+  .hpn { flex:1; min-width:0; } .hp .badge { position:static; }
   .hgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; padding:6px 12px; align-items:start; }
   .hpad { background:var(--hpad); border-radius:var(--r); padding:10px; }
   .hph { display:flex; align-items:center; gap:8px; padding:0 0 6px; color:var(--hph); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; cursor:pointer; }
@@ -122,10 +124,10 @@
   /* Tabs across: the open tab is always the same width; a name too long for it scrolls like a ticker. */
   body:not(.vtabs) .tab.sel:not(.home) { flex:0 1 150px !important; width:150px; max-width:none !important; min-width:96px; box-sizing:border-box; }
   .tab span.tick { text-overflow:clip; white-space:nowrap; }
-  .tab span.tick i { display:inline-block; font-style:normal; animation:tick var(--dur, 10s) linear infinite; }
+  .tick i { display:inline-block; font-style:normal; animation:tick var(--dur, 10s) linear infinite; }
   .tab:hover span.tick i { animation-play-state:paused; }
   @keyframes tick { to { transform:translateX(-50%); } }
-  @media (prefers-reduced-motion: reduce) { .tab span.tick i { animation:none; } .tab span.tick { text-overflow:ellipsis; } }
+  @media (prefers-reduced-motion: reduce) { .tick i { animation:none; } .tab span.tick { text-overflow:ellipsis; } }
   .tab .x { width:18px; height:18px; border-radius:var(--r2); display:flex; align-items:center; justify-content:center; }
   .tab .x svg { width:11px; height:11px; }
   .tab .x:hover { background:var(--line); }
@@ -764,6 +766,25 @@
   // Comms dashboard: unread total, apps needing you first, caught-up apps as chips. Titles come from
   // pages, so they only ever go in through textContent.
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  // Text longer than its box: shown twice in a loop that scrolls by (about 30px a second).
+  function ticker(l) {
+    if (l.scrollWidth <= l.clientWidth + 1) return;
+    const t = l.textContent, i = el("i", "", t + "\u2003\u2022\u2003" + t + "\u2003\u2022\u2003");
+    l.classList.add("tick"); l.replaceChildren(i); l.unroll = () => { l.classList.remove("tick"); l.textContent = t; };
+    i.style.setProperty("--dur", Math.max(4, i.offsetWidth / 2 / 30) + "s");
+  }
+  // Long names on Home and the Comms dashboard roll while the pointer is on their row.
+  let rollRow = null, rollAt = 0;
+  function roll(row) {
+    if (row === rollRow) return;
+    // Home redraws every second during a download: the row under the pointer is new, but its roll carries on.
+    if (!row || !rollRow || rollRow.isConnected) rollAt = Date.now();
+    if (rollRow) rollRow.querySelectorAll(".tick").forEach(l => l.unroll());
+    rollRow = row;
+    if (row) row.querySelectorAll(".hnt > *, .hpn").forEach(l => { ticker(l); if (l.unroll) l.firstChild.style.animationDelay = rollAt - Date.now() + "ms"; });
+  }
+  $("empty").addEventListener("mouseover", e => roll(e.target.closest(".hn, .hp")));
+  $("empty").addEventListener("mouseleave", () => roll(null));
   const appName = t => t.label || baseName(t) + (t.account_no ? " " + t.account_no : "");
   // Messengers keep one fixed name each, whatever their page title says.
   const APP_NAMES = [[/(^|\.)whatsapp\.com$/, "WhatsApp"], [/(^|\.)messenger\.com$/, "Messenger"], [/(^|\.)telegram\.org$/, "Telegram"],
@@ -1223,14 +1244,8 @@
       const room = innerWidth - parseFloat(getComputedStyle(document.body).getPropertyValue("--strip")) - 16;
       bar.style.zoom = Math.max(1, Math.min(1.44, room / bar.scrollWidth));
     }
-    // The open tab's name, when longer than the tab: shown twice in a loop that scrolls by (about 30px a second).
-    if (!docked()) document.querySelectorAll("body:not(.vtabs) .tab.sel > span:not(.badge):not(.fav)").forEach(l => {
-      if (l.scrollWidth <= l.clientWidth + 1) return;
-      const t = l.textContent, i = document.createElement("i");
-      i.textContent = t + "\u2003\u2022\u2003" + t + "\u2003\u2022\u2003";
-      l.classList.add("tick"); l.replaceChildren(i);
-      i.style.setProperty("--dur", Math.max(4, i.offsetWidth / 2 / 30) + "s");
-    });
+    // The open tab's name, when longer than the tab, scrolls by.
+    if (!docked()) document.querySelectorAll("body:not(.vtabs) .tab.sel > span:not(.badge):not(.fav)").forEach(ticker);
     $("tabs").style.setProperty("--others", $("tabs").querySelectorAll(".tab:not(.sel):not(.hid)").length);
     $("tabs").querySelector(".tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     $("vtabs").className = S.vertical_tabs ? "chk" : "";
