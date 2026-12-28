@@ -20,8 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Both Mac targets build on an Apple Silicon runner; Xcode cross-compiles Intel.
-          - { os: macos-latest, target: aarch64-apple-darwin, arch: aarch64 }
+          # The Apple Silicon app, cross-compiled on an Intel runner: GitHub had no Apple Silicon runner free
+          # for 0.1.29, 0.1.31 and 0.1.32 (2026-12-28). macos-latest works too, when one is free.
+          - { os: macos-26-intel, target: aarch64-apple-darwin, arch: aarch64 }
           # Intel Mac paused (Edgar, 2026-12-27): uncomment to build it again.
           # - { os: macos-latest, target: x86_64-apple-darwin, arch: x64 }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, arch: x64 }
