@@ -259,6 +259,7 @@
   body.dock .badge { background:var(--hot); color:var(--hotfg); } body.dock .hdot { background:var(--hot); }
   body.dock #bar { left:0; right:0; padding:0 8px; }
   body.dock #bar .icon { width:28px; height:28px; flex:none; }
+  body.dock #openout { color:var(--fg); } /* readable on the clearest Glass over a bright window, where --dim disappears */
   body.dock #dtitle { display:flex; flex:1; min-width:0; align-items:center; justify-content:center; gap:2px; }
   #dtitle button { min-width:0; height:26px; padding:0 8px; border-radius:var(--r2); } #dtitle button:hover { background:var(--surf); }
   #dname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; } #dclose { flex:none; color:var(--dim); } #dclose svg { width:11px; height:11px; display:block; }
@@ -325,6 +326,7 @@
   <button class="icon" id="back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <button class="icon" id="fwd" title="Forward"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
   <button class="icon" id="reload" title="Reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/></svg></button>
+  <button class="icon" id="openout" title="Open in your default browser"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg></button>
   <div id="tabs"></div>
   <button id="fold" title="Collapse tabs to icons"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <div id="dtitle"><button id="dname" title="Change the address"></button><button id="dclose" title="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -567,6 +569,7 @@
   $("back").onclick = () => send({ cmd: "back" });
   $("fwd").onclick = () => send({ cmd: "forward" });
   $("reload").onclick = () => send({ cmd: "reload" });
+  $("openout").onclick = () => send({ cmd: "open_in_browser" });
   $("newtab").onclick = () => { const p = cur(); if (p) send({ cmd: "new_tab", pad: p.id }); };
   $("shield").onclick = () => { const p = cur(); if (p) send({ cmd: "set_shields", pad: p.id, on: !p.shields }); };
   $("bell").onclick = () => { const p = cur(); if (p) send({ cmd: "set_notifications", pad: p.id, on: !p.notifications }); };
@@ -1222,6 +1225,7 @@
     $("shield").classList.toggle("on", !!(p && p.shields));
     $("bell").classList.toggle("on", !!(p && p.notifications));
     for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p && !S.home && !(p.pdf && id !== "reload") ? "visible" : "hidden";
+    $("openout").style.display = t && !S.home && /^https?:/.test(t.url) ? "flex" : "none";
     const split = !!(p && !S.home && p.panes.length > 1);
     $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
     if (split) $("splitdir").firstChild.innerHTML = p.split_rows ? '<path d="M4 5h16v14H4zM4 12h16"/>' : '<path d="M4 5h16v14H4zM12 5v14"/>';

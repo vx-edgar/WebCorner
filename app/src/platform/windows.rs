@@ -276,3 +276,13 @@ pub fn float_chrome(chrome: &wry::WebView, cut: Option<super::Cut>) {
     }
     place(HWND_TOP);
 }
+
+/// Opens a web address in the default browser. Not through explorer.exe: it opens a folder instead for some addresses.
+pub fn open_in_browser(url: &str) {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+    if r.0 as isize <= 32 {
+        eprintln!("webpad: could not open the default browser: {}", r.0 as isize);
+    }
+}

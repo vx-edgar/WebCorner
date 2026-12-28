@@ -431,3 +431,10 @@ pub fn float_chrome(chrome: &wry::WebView, cut: Option<super::Cut>) {
         }
     }
 }
+
+/// Opens a web address in the default browser.
+pub fn open_in_browser(url: &str) {
+    if let Err(e) = std::process::Command::new("open").arg(url).spawn() {
+        eprintln!("webpad: could not open the default browser: {e}");
+    }
+}

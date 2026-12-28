@@ -92,6 +92,8 @@ pub enum Command {
     Back,
     Forward,
     Reload,
+    /// The open tab's page in the computer's default browser.
+    OpenInBrowser,
     Quit,
     /// Download the newer WebPad found by the update check and install it.
     InstallUpdate,
@@ -220,6 +222,7 @@ mod tests {
         let id = uuid::Uuid::new_v4();
         assert_eq!(parse(&format!(r#"{{"cmd":"navigate","tab":"{id}","url":"x.com"}}"#)), Some(Command::Navigate { tab: id, url: "x.com".into() }));
     }
+    #[test] fn parses_open_in_browser() { assert_eq!(parse(r#"{"cmd":"open_in_browser"}"#), Some(Command::OpenInBrowser)); }
     #[test] fn parses_vertical_tabs() {
         assert_eq!(parse(r#"{"cmd":"set_vertical_tabs","on":true}"#), Some(Command::SetVerticalTabs { on: true }));
         assert_eq!(serde_json::from_str::<serde_json::Value>(&ui_state_json(&Session::default(), false, Material::Auto)).unwrap()["vertical_tabs"], false);

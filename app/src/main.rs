@@ -984,6 +984,20 @@ impl App {
                 }
                 return;
             }
+            Command::OpenInBrowser => {
+                // Web pages only: anything else would go to whatever program the computer has for it.
+                let web = |u: &String| u.starts_with("https://") || u.starts_with("http://");
+                // The view knows where the page is now; the saved address lags on sites that move without loading (YouTube).
+                let live = self.tabs.active(&self.session).and_then(|v| v.url().ok()).filter(web);
+                let saved = || {
+                    let (_, id) = self.session.active_tab()?;
+                    self.session.pads.iter().flat_map(|p| &p.tabs).find(|t| t.id == id).map(|t| t.url.clone()).filter(web)
+                };
+                if let Some(url) = live.or_else(saved) {
+                    platform::open_in_browser(&url);
+                }
+                return;
+            }
             Command::ChooseSyncFolder => {
                 self.choose_sync_folder();
                 return;
