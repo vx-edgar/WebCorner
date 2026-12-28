@@ -74,7 +74,7 @@ jobs:
             rm -f "$RUNNER_TEMP/sign.p12"
           fi
           [ -n "$signed" ] || codesign --force --deep -s - "$app"
-          codesign -dv "$app" 2>&1 | grep -E 'Authority=WebPad Self Signing|Signature=adhoc'
+          codesign -dvv "$app" 2>&1 | grep -E 'Authority=WebPad Self Signing|Signature=adhoc'
           ver=$(cargo metadata --format-version 1 --no-deps | python3 -c "import json,sys; print([p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='drift'][0])")
           mkdir -p dist dmg-root
           cp -R "$app" dmg-root/
