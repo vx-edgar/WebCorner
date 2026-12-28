@@ -5,7 +5,7 @@
 <style>
   /* One corner scale, matching the window: --r for surfaces (same as the panel corner), --r2 for controls inside them. */
   :root { --r:8px; --r2:6px; } :root.mac { --r:12px; --r2:8px; }
-  :root { --bg:#17181b; --bg2:#202227; --fg:#d8dadf; --dim:#7d828c; --acc:#6fb3a8; --strip:56px; --bar:44px; }
+  :root { --onacc:#111; --bg:#17181b; --bg2:#202227; --fg:#d8dadf; --dim:#7d828c; --acc:#6fb3a8; --strip:56px; --bar:44px; }
   * { box-sizing:border-box; }
   :root { --surf:#2a2d33; --surf2:#33363d; --line:#3a3e46; --card:#24262b; --card2:#2e3137; --menu:#262930; --input:#17181b;
     --hpad:#1f2125; --hph:#bbb; --glyph:#fff; --shadow:#0008; color-scheme:dark; }
@@ -218,7 +218,7 @@
   .pvin { background:var(--pv-theirs); color:var(--fg); align-self:flex-start; } .pvout { background:var(--pv-mine); color:var(--fg); align-self:flex-end; }
   .crow { display:flex; align-items:center; justify-content:space-between; padding:4px 10px; }
   .menu .crow input { width:34px; height:22px; padding:0; border:1px solid var(--line); border-radius:var(--r2); background:none; cursor:pointer; }
-  .menu input[type=range] { background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
+  .menu input[type=range] { margin:0; background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
   #vidmenu { width:260px; } #vidmenu .lbl { white-space:normal; overflow-wrap:anywhere; }
   #dlmenu { width:310px; max-height:70vh; overflow-y:auto; }
   .dl { padding:7px 8px; border-radius:var(--r2); }
@@ -317,6 +317,32 @@
   .hfind input::placeholder { color:var(--dim); } .hfind input:focus { border-color:var(--acc); }
   body.dock button:focus-visible, body.dock .tab:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
   @media (prefers-reduced-motion: reduce) { body.dock #strip * { transition:none !important; } }
+  /* On/off settings are switches, one-of-a-few settings a row of buttons. */
+  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill) { display:flex; align-items:center; gap:12px; padding:9px 10px; }
+  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill) > span { flex:1; }
+  .spane button small { display:block; margin-top:2px; font-size:11.5px; line-height:1.3; color:var(--dim); }
+  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill)::before { content:""; order:1; flex:none; width:34px; height:20px; border-radius:10px;
+    background:radial-gradient(circle at 10px 10px, #fff 7px, transparent 7.5px) var(--dim); }
+  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill).chk::before { content:""; background:radial-gradient(circle at 24px 10px, var(--onacc) 7px, transparent 7.5px) var(--acc); }
+  #themes, #materials { display:flex; gap:3px; margin:2px 6px 8px; padding:3px; border-radius:var(--r2); background:var(--surf); }
+  #themes button, #materials button { flex:1; padding:6px 4px; text-align:center; font-size:12.5px; border-radius:calc(var(--r2) - 2px); }
+  #themes .chk, #materials .chk { background:var(--acc); color:var(--onacc); } #themes .chk::before, #materials .chk::before { content:none; }
+  .snav button.on, .menu #spots button.on, .menu #screens button.on, .btn.pri, .chips button.on { color:var(--onacc); }
+  .pvbadge { background:var(--hot, #e5484d); color:var(--hotfg, #fff); }
+  /* Menu rows with an icon; the risky one last and red. */
+  :root { --i-pin:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h6l-1 6 3 3H7l3-3zM12 13v7'/%3E%3C/svg%3E"); --i-star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4l2.4 5 5.6.7-4.100 3.800 1.100 5.500-5-2.800-5 2.800 1.100-5.500L4 9.700 9.600 9z'/%3E%3C/svg%3E"); --i-split:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4zM12 5v14'/%3E%3C/svg%3E"); --i-moon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 14a7.500 7.500 0 1 1-9-9 6 6 0 0 0 9 9z'/%3E%3C/svg%3E"); --i-plus:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); --i-more:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h.01M12 12h.01M19 12h.01'/%3E%3C/svg%3E"); --i-x:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E"); --i-bin:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'/%3E%3C/svg%3E"); }
+  .mi { display:flex !important; align-items:center; gap:10px; } .mi[style*="none"] { display:none !important; }
+  .mi::before { content:""; flex:none; width:16px; height:16px; background:currentColor; opacity:.75; -webkit-mask:var(--i) center/contain no-repeat; }
+  .mi kbd { margin-left:auto; font:inherit; font-size:11.5px; color:var(--dim); }
+  .menu .risk { color:#ff8f8f; } .menu .risk.sure { background:#c93a3f; color:#fff; }
+  @media (prefers-color-scheme: light) { .menu .risk { color:#b3261e; } .menu .risk.sure { color:#fff; } }
+  #tabmenu, #padmenu { min-width:230px; }
+  #addmenu { width:300px; padding:12px; } #addmenu b { display:block; margin:0 2px 8px; font-size:14px; font-weight:600; } #addmenu .lbl { padding:12px 2px 6px; }
+  .menu #sugg { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; }
+  .menu #sugg button { display:flex; flex-direction:column; align-items:center; gap:6px; padding:9px 2px 8px; font-size:11.5px; } #sugg .glyph { width:22px; height:22px; }
+  /* The name of the dock icon under the pointer. */
+  #tip { min-width:0; max-width:260px; padding:6px 11px; text-align:center; pointer-events:none; }
+  #tip b { display:block; font-weight:550; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #tip span { font-size:11.5px; color:var(--dim); }
 </style>
 </head>
 <body class="right">
@@ -350,7 +376,7 @@
 </div>
 <div id="empty">Press + to add a site.</div>
 
-<div class="menu" id="addmenu"><input id="url" placeholder="Site or search, e.g. gmail.com" spellcheck="false"></div>
+<div class="menu" id="addmenu"><b>Add a site</b><input id="url" placeholder="Site or search, e.g. gmail.com" spellcheck="false" aria-label="Site or search"><div class="lbl">Or pick one</div><div id="sugg"></div></div>
 <div class="menu" id="gearmenu">
   <div class="shead"><b>Settings</b><button id="sclose" title="Close">✕</button></div>
   <div id="spreview" title="Preview of your look">
@@ -365,26 +391,27 @@
     <button data-edge="bottom_left" title="Bottom-left corner">◣</button><button data-edge="bottom" title="Bottom edge">▼</button><button data-edge="bottom_right" title="Bottom-right corner">◢</button>
   </div>
   <div id="screenset"><div class="lbl" id="screenlbl"></div><div id="screens"></div><div class="lbl" id="screennote"></div></div>
-  <button id="login">Open at login</button>
+  <button id="login"><span>Open at login<small>Starts WebPad with the computer</small></span></button>
   <div class="ssec">Look</div>
+  <div class="lbl">Theme</div>
   <div id="themes"></div>
   <div class="lbl">Window material</div>
   <div id="materials"></div>
   <div class="lbl">Glass: <span id="glassname"></span></div>
   <input type="range" id="glass" min="0" max="3" step="1">
-  <div class="lbl">Opacity</div>
+  <div class="lbl">Opacity: <span id="opname"></span></div>
   <input type="range" id="opacity" min="30" max="100" step="5">
-  <button id="coloricons">Colored icons</button>
+  <button id="coloricons"><span>Colored icons<small>Sites keep their own colors</small></span></button>
   <div class="ssec">Colors</div>
   <label class="crow">Accent<input type="color" data-c="accent"></label>
   <label class="crow">My chat bubbles<input type="color" data-c="mine"></label>
   <label class="crow">Their chat bubbles<input type="color" data-c="theirs"></label>
   <button id="resetcolors">Reset colors</button>
   <div class="ssec">Tabs</div>
-  <button id="vtabs">Vertical tabs</button>
-  <button id="dockset">One dock for pads and tabs</button>
-  <button id="cpill">Comms tabs in a pill at the bottom</button>
-  <button id="ppill">Other pads' tabs in a pill at the bottom</button>
+  <button id="vtabs"><span>Vertical tabs<small>Tabs listed down the side, with their names</small></span></button>
+  <button id="dockset"><span>One dock<small>Pads and tabs share the bar at the bottom</small></span></button>
+  <button id="cpill"><span>Comms tabs in a pill at the bottom</span></button>
+  <button id="ppill"><span>Other pads' tabs in a pill at the bottom</span></button>
   <div class="ssec">Sync</div>
   <button id="sync">Sync with my other computers…</button>
   <div class="lbl" id="devlbl">This computer's name (Enter to save)</div>
@@ -396,24 +423,26 @@
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div><hr><button id="dlpage">All downloads…</button></div>
-<div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="pinpad">Pin pad</button><button id="rmpad">Remove pad</button></div>
+<div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="pinpad" class="mi" style="--i:var(--i-pin)">Pin pad</button><hr><button id="rmpad" class="mi risk" style="--i:var(--i-bin)">Remove pad</button></div>
 <div class="menu" id="moremenu"><button id="mbell">Notifications for this pad</button><button id="mdl">Downloads</button><button id="mgear">Settings</button></div>
+<div class="menu" id="tip"></div>
 <div id="dividers"></div>
 <div class="menu" id="vidmenu"></div>
 <div class="menu" id="tabmenu">
-  <button id="addacct">Add another account</button>
-  <button id="rmacct">Remove this account</button>
   <input id="tabname" placeholder="Name this tab (e.g. Business)" spellcheck="false" aria-label="Tab name">
-  <button id="closetab">Close tab</button>
-  <button id="pintab">Pin tab</button>
-  <button id="favtab">Add to favorites</button>
-  <button id="splittab">Open in split view</button>
-  <button id="sleeptab">Hibernate tab (Ctrl+H)</button>
-  <button id="padopts">Pad options…</button>
+  <button id="pintab" class="mi" style="--i:var(--i-pin)">Pin tab</button>
+  <button id="favtab" class="mi" style="--i:var(--i-star)">Add to favorites</button>
+  <button id="splittab" class="mi" style="--i:var(--i-split)">Open in split view</button>
+  <button id="sleeptab" class="mi" style="--i:var(--i-moon)">Hibernate tab <kbd>Ctrl+H</kbd></button>
+  <button id="addacct" class="mi" style="--i:var(--i-plus)">Add another account</button>
   <hr><div class="lbl">Group</div>
   <div id="groups"></div>
   <input id="newgroup" placeholder="New group name" spellcheck="false">
   <button id="ungroup">Remove from group</button>
+  <hr>
+  <button id="padopts" class="mi" style="--i:var(--i-more)">Pad options…</button>
+  <button id="rmacct" class="mi risk" style="--i:var(--i-x)">Remove this account</button>
+  <button id="closetab" class="mi" style="--i:var(--i-x)">Close tab</button>
 </div>
 
 <script>
@@ -476,7 +505,26 @@
   addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl,#grab,#more")) closeMenus(); });
   addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 
-  $("add").onclick = () => { openMenu($("addmenu"), $("add")); $("url").value = ""; $("url").focus(); };
+  // Icons included (Simple Icons, CC0): fetching them would tell these sites each time the box opens. No icon here: it is in GLYPHS.
+  const SITES = [
+    ["Gmail", "https://mail.google.com/"],
+    ["Calendar", "https://calendar.google.com/", "M18.316 5.684H24v12.632h-5.684V5.684zM5.684 24h12.632v-5.684H5.684V24zM18.316 5.684V0H1.895A1.894 1.894 0 0 0 0 1.895v16.421h5.684V5.684h12.632zm-7.207 6.25v-.065c.272-.144.5-.349.687-.617s.279-.595.279-.982c0-.379-.099-.72-.3-1.025a2.05 2.05 0 0 0-.832-.714 2.703 2.703 0 0 0-1.197-.257c-.6 0-1.094.156-1.481.467-.386.311-.65.671-.793 1.078l1.085.452c.086-.249.224-.461.413-.633.189-.172.445-.257.767-.257.33 0 .602.088.816.264a.86.86 0 0 1 .322.703c0 .33-.12.589-.36.778-.24.19-.535.284-.886.284h-.567v1.085h.633c.407 0 .748.109 1.02.327.272.218.407.499.407.843 0 .336-.129.614-.387.832s-.565.327-.924.327c-.351 0-.651-.103-.897-.311-.248-.208-.422-.502-.521-.881l-1.096.452c.178.616.505 1.082.977 1.401.472.319.984.478 1.538.477a2.84 2.84 0 0 0 1.293-.291c.382-.193.684-.458.902-.794.218-.336.327-.72.327-1.149 0-.429-.115-.797-.344-1.105a2.067 2.067 0 0 0-.881-.689zm2.093-1.931l.602.913L15 10.045v5.744h1.187V8.446h-.827l-2.158 1.557zM22.105 0h-3.289v5.184H24V1.895A1.894 1.894 0 0 0 22.105 0zm-3.289 23.5l4.684-4.684h-4.684V23.5zM0 22.105C0 23.152.848 24 1.895 24h3.289v-5.184H0v3.289z"],
+    ["Drive", "https://drive.google.com/", "M12.01 1.485c-2.082 0-3.754.02-3.743.047.01.02 1.708 3.001 3.774 6.62l3.76 6.574h3.76c2.081 0 3.753-.02 3.742-.047-.005-.02-1.708-3.001-3.775-6.62l-3.76-6.574zm-4.76 1.73a789.828 789.861 0 0 0-3.63 6.319L0 15.868l1.89 3.298 1.885 3.297 3.62-6.335 3.618-6.33-1.88-3.287C8.1 4.704 7.255 3.22 7.25 3.214zm2.259 12.653-.203.348c-.114.198-.96 1.672-1.88 3.287a423.93 423.948 0 0 1-1.698 2.97c-.01.026 3.24.042 7.222.042h7.244l1.796-3.157c.992-1.734 1.85-3.23 1.906-3.323l.104-.167h-7.249z"],
+    ["YouTube", "https://www.youtube.com/"],
+    ["Claude", "https://claude.ai/"],
+    ["GitHub", "https://github.com/"],
+    ["Facebook", "https://www.facebook.com/", "M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"],
+    ["Maps", "https://maps.google.com/", "M19.527 4.799c1.212 2.608.937 5.678-.405 8.173-1.101 2.047-2.744 3.74-4.098 5.614-.619.858-1.244 1.75-1.669 2.727-.141.325-.263.658-.383.992-.121.333-.224.673-.34 1.008-.109.314-.236.684-.627.687h-.007c-.466-.001-.579-.53-.695-.887-.284-.874-.581-1.713-1.019-2.525-.51-.944-1.145-1.817-1.79-2.671L19.527 4.799zM8.545 7.705l-3.959 4.707c.724 1.54 1.821 2.863 2.871 4.18.247.31.494.622.737.936l4.984-5.925-.029.01c-1.741.601-3.691-.291-4.392-1.987a3.377 3.377 0 0 1-.209-.716c-.063-.437-.077-.761-.004-1.198l.001-.007zM5.492 3.149l-.003.004c-1.947 2.466-2.281 5.88-1.117 8.77l4.785-5.689-.058-.05-3.607-3.035zM14.661.436l-3.838 4.563a.295.295 0 0 1 .027-.01c1.6-.551 3.403.15 4.22 1.626.176.319.323.683.377 1.045.068.446.085.773.012 1.22l-.003.016 3.836-4.561A8.382 8.382 0 0 0 14.67.439l-.009-.003zM9.466 5.868L14.162.285l-.047-.012A8.31 8.31 0 0 0 11.986 0a8.439 8.439 0 0 0-6.169 2.766l-.016.018 3.665 3.084z"],
+    ["Spotify", "https://open.spotify.com/", "M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"],
+    ["Netflix", "https://www.netflix.com/", "m5.398 0 8.348 23.602c2.346.059 4.856.398 4.856.398L10.113 0H5.398zm8.489 0v9.172l4.715 13.33V0h-4.715zM5.398 1.5V24c1.873-.225 2.81-.312 4.715-.398V14.83L5.398 1.5z"],
+    ["Reddit", "https://www.reddit.com/", "M12 0C5.373 0 0 5.373 0 12c0 3.314 1.343 6.314 3.515 8.485l-2.286 2.286C.775 23.225 1.097 24 1.738 24H12c6.627 0 12-5.373 12-12S18.627 0 12 0Zm4.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.15-2.032 2.341v.007c1.776.067 3.4.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.87-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.64-1.365v-.01c0-1.663 1.263-3.034 2.88-3.207.188-.911.993-1.595 1.959-1.595Zm-8.085 8.376c-.784 0-1.459.78-1.506 1.797-.047 1.016.64 1.429 1.426 1.429.786 0 1.371-.369 1.418-1.385.047-1.017-.553-1.841-1.338-1.841Zm7.406 0c-.786 0-1.385.824-1.338 1.841.047 1.017.634 1.385 1.418 1.385.785 0 1.473-.413 1.426-1.429-.046-1.017-.721-1.797-1.506-1.797Zm-3.703 4.013c-.974 0-1.907.048-2.77.135-.147.015-.241.168-.183.305.483 1.154 1.622 1.964 2.953 1.964 1.33 0 2.47-.81 2.953-1.964.057-.137-.037-.29-.184-.305-.863-.087-1.795-.135-2.769-.135Z"],
+    ["X", "https://x.com/", "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z"],
+  ];
+  $("add").onclick = () => {
+    $("sugg").replaceChildren(...SITES.filter(([, u]) => !S.pads.some(p => p.home_url === u)).slice(0, 8).map(([n, u, d]) => {
+      const b = el("button"); b.append(glyphEl(d || glyph(u), "glyph"), el("span", "", n)); b.onclick = () => { send({ cmd: "add_pad", url: u }); closeMenus(); }; return b;
+    }));
+    openMenu($("addmenu"), $("add")); $("url").value = ""; $("url").focus(); };
   $("url").onkeydown = e => {
     if (e.key === "Enter" && $("url").value.trim()) { send({ cmd: "add_pad", url: $("url").value }); closeMenus(); $("url").blur(); }
   };
@@ -498,7 +546,7 @@
   // Another display scale: the app needs the menu's place again; menus hung on a button would be off it.
   window.rescaled = () => { if ($("gearmenu").classList.contains("open")) menuAt = ""; else closeMenus(); };
   // A newer WebPad: the strip shows an update button until it's clicked.
-  window.showUpdate = v => { UPD.state = "found"; UPD.ver = v; renderUpd(); $("upd").style.display = "flex"; $("upd").disabled = false; $("upd").title = `Update to WebPad ${v}`; };
+  window.showUpdate = v => { UPD.state = "found"; UPD.ver = v; renderUpd(); $("upd").style.display = "flex"; $("upd").disabled = false; $("upd").title = `Update to WebPad ${v}`; if (S.home && S.home_view !== "downloads") renderHome(); };
   window.updateFailed = e => { $("upd").disabled = false; $("upd").classList.remove("busy"); $("upd").title = `Update failed (${e}). Click to try again.`; };
   $("upd").onclick = () => { $("upd").disabled = true; $("upd").classList.add("busy"); $("upd").title = "Downloading the update…"; send({ cmd: "install_update" }); };
   // Check for updates, with the running version: on Home and in Settings.
@@ -563,6 +611,9 @@
       if (v) i.dataset.set = "1"; else delete i.dataset.set;
     });
     if (c.accent) document.documentElement.style.setProperty("--acc", c.accent); else document.documentElement.style.removeProperty("--acc");
+    // Black or white on the accent, whichever reads better.
+    const n = parseInt((c.accent || COLOR_DEFAULTS.accent[light ? 1 : 0]).slice(1), 16), lin = v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    document.documentElement.style.setProperty("--onacc", .2126 * lin(n >> 16) + .7152 * lin(n >> 8 & 255) + .0722 * lin(n & 255) > .179 ? "#111" : "#fff");
     previewColors();
   }
   matchMedia("(prefers-color-scheme: light)").addEventListener("change", renderColors); // the theme arrives after the render
@@ -600,7 +651,7 @@
       b.onclick = () => send({ cmd: "set_material", material: id });
       return b;
     }));
-    $("themes").replaceChildren(...[["system", "Match system"], ["dark", "Dark mode"], ["light", "Light mode"]].map(([id, label]) => {
+    $("themes").replaceChildren(...[["system", "Auto"], ["dark", "Dark"], ["light", "Light"]].map(([id, label]) => {
       const b = document.createElement("button");
       b.textContent = label;
       if (id === (S.theme || "system")) b.className = "chk";
@@ -620,7 +671,10 @@
   $("bell").onclick = () => { const p = cur(); if (p) send({ cmd: "set_notifications", pad: p.id, on: !p.notifications }); };
   let menuPad = null;
   $("pinpad").onclick = () => { const p = S.pads.find(p => p.id === menuPad); if (p) send({ cmd: "pin_pad", pad: p.id, on: !p.pinned }); closeMenus(); };
-  $("rmpad").onclick = () => { if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
+  $("rmpad").onclick = () => {
+    const p = S.pads.find(p => p.id === menuPad), b = $("rmpad");
+    if (p && p.tabs.length > 1 && !b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = `Close ${p.tabs.length} tabs and remove?`; return; }
+    if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
   $("padname").onkeydown = e => {
     if (e.key === "Enter" && menuPad && $("padname").value.trim()) { send({ cmd: "rename_pad", pad: menuPad, name: $("padname").value }); closeMenus(); $("padname").blur(); }
   };
@@ -652,10 +706,28 @@
   $("addr").onblur = hideAddr;
 
   function openPadMenu(p, anchor) {
-    menuPad = p.id; $("rmpad").style.display = p.comms || p.pinned ? "none" : "block"; $("rmpad").textContent = p.pdf ? "Close all PDFs" : "Remove pad";
+    menuPad = p.id; $("rmpad").classList.remove("sure"); $("rmpad").style.display = p.comms || p.pinned ? "none" : "block"; $("rmpad").textContent = p.pdf ? "Close all PDFs" : "Remove pad";
     $("pinpad").style.display = p.comms || p.pdf ? "none" : "block"; $("pinpad").textContent = p.pinned ? "Unpin pad" : "Pin pad (keep these tabs)";
     openMenu($("padmenu"), anchor); $("padname").value = p.name; $("padname").focus(); $("padname").select();
   }
+  // Dock names: which page an icon is, since one site's tabs all look the same.
+  let tipAt = 0, tipFor = null, clicked = false;
+  const hideTip = () => { clearTimeout(tipAt); tipFor = null; if ($("tip").classList.contains("open")) closeMenus(); };
+  $("strip").addEventListener("mouseover", e => {
+    const b = e.target.closest(".pad, .tab");
+    if (b && b === tipFor) return;
+    hideTip();
+    if (clicked || !b || !b.tip || !docked() || e.buttons || document.querySelector(".menu.open")) return;
+    tipFor = b;
+    tipAt = setTimeout(() => {
+      if (!b.isConnected || document.querySelector(".menu.open")) return;
+      $("tip").replaceChildren(el("b", "", b.tip[0]), el("span", "", b.tip[1]));
+      openMenu($("tip"), b);
+      tipAt = setTimeout(hideTip, 4000); // a missed leave
+    }, 300);
+  });
+  $("strip").addEventListener("mouseleave", () => { hideTip(); clicked = false; });
+  $("strip").addEventListener("mousedown", () => { clearTimeout(tipAt); clicked = true; }); // no names over what was just opened
   let dragId = null;
   function padButton(p, i) {
     const b = document.createElement("button");
@@ -682,6 +754,7 @@
       const n = document.createElement("span"); n.className = "tcount"; n.textContent = p.tabs.length; b.appendChild(n);
       b.title += p.tabs.length === 1 ? ", 1 tab" : `, ${p.tabs.length} tabs`;
     }
+    if (docked()) { b.tip = [p.name, p.tabs.length === 1 ? "1 tab" : `${p.tabs.length} tabs`]; b.setAttribute("aria-label", b.title); b.title = ""; }
     // Comms is permanent: it can be renamed but not removed.
     b.oncontextmenu = e => { e.preventDefault(); openPadMenu(p, b); };
     b.draggable = true;
@@ -758,6 +831,7 @@
     if (t.unread) { const n = document.createElement("span"); n.className = "badge"; n.textContent = t.unread > 99 ? "99+" : t.unread; label.after(n); }
     if (t.group && collapsed.has(t.group) && t.id !== p.selected_tab) b.classList.add("hid");
     if (t.asleep) { b.classList.add("asleep"); b.title = "Hibernated: click to wake. " + t.url; }
+    if (docked()) { let h = ""; try { h = new URL(t.url).hostname.replace(/^www\./, ""); } catch (e) {} b.tip = [pageName(p, t), t.asleep ? "Hibernated: click to wake" : h]; b.setAttribute("aria-label", b.title); b.title = ""; }
     return b;
   }
 
@@ -796,6 +870,8 @@
   $("empty").addEventListener("mouseover", e => roll(e.target.closest(".hn, .hp")));
   $("empty").addEventListener("mouseleave", () => roll(null));
   const appName = t => t.label || baseName(t) + (t.account_no ? " " + t.account_no : "");
+  // The whole title where the short name isn't enough: on GitHub every page's is "GitHub".
+  const pageName = (p, t) => p.comms ? appName(t) : t.label || pdfName(t) || (t.title || "").replace(/^\(\d+\+?\)\s*/, "") || appName(t);
   // Messengers keep one fixed name each, whatever their page title says.
   const APP_NAMES = [[/(^|\.)whatsapp\.com$/, "WhatsApp"], [/(^|\.)messenger\.com$/, "Messenger"], [/(^|\.)telegram\.org$/, "Telegram"],
     [/(^|\.)instagram\.com$/, "Instagram"], [/(^|\.)teams\.(microsoft|live)\.com$/, "Teams"]];
@@ -835,23 +911,25 @@
     const total = p.tabs.reduce((n, t) => n + (t.unread || 0), 0);
     // A notification not looked at yet counts too, as on Home.
     const busy = p.tabs.filter(t => t.unread || t.attention), calm = p.tabs.filter(t => !t.unread && !t.attention);
-    const col = el("div", "hcol");
-    const hero = el("div", "hcard hneeds");
-    const top = el("div", "hsplit"); top.append(el("div", "lbl", busy.length ? "Needs you" : "All caught up"), el("b", "hacc", total + " unread"));
+    const dock = docked(), col = el("div", dock ? "hdock" : "hcol");
+    const hero = el("div", dock ? "" : "hcard hneeds");
+    const top = dock ? el("h1", "", busy.length ? `${total || "New"} unread in ${busy.length} ${busy.length === 1 ? "app" : "apps"}` : "All caught up") : el("div", "hsplit");
+    if (!dock) top.append(el("div", "lbl", busy.length ? "Needs you" : "All caught up"), el("b", "hacc", total + " unread"));
     hero.append(top);
     for (const t of busy) {
-      const r = el("div", "hn"); r.onclick = open(t);
+      const r = el(dock ? "button" : "div", "hn"); r.onclick = open(t);
       const n = NOTES[t.id], txt = el("div", "hnt");
       txt.append(el("b", "", appName(t)));
       const kinds = breakdown(t);
       txt.append(kinds || el("div", "dsub", n ? n.title + (n.body ? ": " + n.body : "") : "New activity"));
-      r.append(appIcon(t, 38), txt, t.unread ? el("span", "badge", t.unread > 99 ? "99+" : t.unread) : el("span", "hdot"));
+      r.append(appIcon(t, dock ? 30 : 38), txt, t.unread ? el("span", dock ? "hcount" : "badge", t.unread > 99 ? "99+" : t.unread) : el("span", "hdot"));
       hero.append(r);
     }
     col.append(hero);
     if (calm.length) {
-      col.append(el("div", "lbl hall", busy.length ? "All caught up" : "Apps"));
+      col.append(dock ? el("h2", "", busy.length ? "Nothing new" : "Apps") : el("div", "lbl hall", busy.length ? "All caught up" : "Apps"));
       for (const t of calm) {
+        if (dock) { const r = el("button", "hn"), x = el("div", "hnt"); r.onclick = open(t); x.append(el("b", "", appName(t))); r.append(appIcon(t, 30), x); col.append(r); continue; }
         const r = el("div", "hcard hp"); r.onclick = open(t);
         r.append(appIcon(t, 28), el("b", "hpn", appName(t)), el("span", "dsub", "Open"));
         col.append(r);
@@ -966,6 +1044,17 @@
     };
     grid.append(add);
     col.append(favs);
+    // The page each pad is on: the dock shows only its icon.
+    const pages = S.pads.filter(p => !p.comms).map(p => [p, p.tabs.find(t => t.id === p.selected_tab) || p.tabs[0]]).filter(([, t]) => t && !needs.some(([, n]) => n === t)).slice(0, 4);
+    if (dock && pages.length) {
+      const sec = el("div"); sec.append(el("h2", "", "Open pages"));
+      for (const [p, t] of pages) {
+        const r = el("button", "hn"), txt = el("div", "hnt"); r.onclick = go(p, t);
+        txt.append(el("b", "", pageName(p, t)), el("div", "dsub", p.name + (p.tabs.length > 1 ? ` · ${p.tabs.length} tabs` : "")));
+        r.append(appIcon(t, 30), txt); sec.append(r);
+      }
+      favs.before(sec);
+    }
     // Pick up where another computer is (pads and tabs are the same everywhere through sync).
     if ((S.devices || []).length) {
       const pc = el("div", "hcard");
@@ -1015,7 +1104,7 @@
         if (e.key !== "Enter" || !u) return;
         inp.blur(); send({ cmd: "add_pad", url: u });
       };
-      find.append(inp); col.append(find, updRow());
+      find.append(inp); col.append(find); if (UPD.state === "found") col.append(updRow()); // the check itself is in Settings > About
       $("empty").replaceChildren(col);
       return;
     }
@@ -1229,7 +1318,7 @@
     renderScreens();
     renderColors();
     document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
-    const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };
+    const TUCK = { top: "M12 20V9M7 13l5-5 5 5M5 4h14", bottom: "M12 4v11M7 11l5 5 5-5M5 20h14", left: "M20 12H9M13 7l-5 5 5 5M4 5v14", right: "M4 12h11M11 7l5 5-5 5M20 5v14" };
     const dir = S.edge === "top" || S.edge === "bottom" ? S.edge : side();
     $("tuck").firstChild.innerHTML = `<path d="${TUCK[dir]}"/>`;
     placeDock(docked());
@@ -1269,6 +1358,8 @@
     $("coloricons").className = S.color_icons ? "chk" : "";
     renderUpd();
     $("login").className = S.open_at_login ? "chk" : "";
+    for (const id of ["login", "coloricons", "vtabs", "dockset", "cpill", "ppill"]) { $(id).setAttribute("role", "switch"); $(id).setAttribute("aria-checked", $(id).className === "chk"); }
+    $("opname").textContent = S.opacity + "%";
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";
     $("nosync").style.display = S.sync ? "" : "none";
