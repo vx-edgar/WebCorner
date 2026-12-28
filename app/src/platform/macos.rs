@@ -224,6 +224,9 @@ pub fn set_open_at_login(on: bool) {
     let _ = std::fs::write(&plist, body);
 }
 
+/// macOS lays pages out in points, whatever the screen's scale.
+pub fn fix_scale(_view: &wry::WebView, _scale: f64) {}
+
 /// Whole-window opacity.
 pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
     use tao::platform::macos::WindowExtMacOS;

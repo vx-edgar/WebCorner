@@ -331,7 +331,7 @@ impl Tabs {
 
     /// Every pad's selected tab gets a live view (so pads keep running in the background);
     /// only the active one is visible; views of closed tabs are dropped.
-    pub fn sync(&mut self, window: &Window, s: &Session, content: Rect, ctx: &mut PadContexts, proxy: &EventLoopProxy<UserEvent>) {
+    pub fn sync(&mut self, window: &Window, s: &Session, content: Rect, scale: f64, ctx: &mut PadContexts, proxy: &EventLoopProxy<UserEvent>) {
         // Closed and hibernated tabs lose their views (and the memory their pages held).
         if !std::mem::replace(&mut self.started, true) {
             self.restore.extend(s.pads.iter().flat_map(|p| p.tabs.iter().map(|t| t.id)));
@@ -346,7 +346,7 @@ impl Tabs {
             .find(|p| Some(p.id) == s.selected_pad && !s.home)
             .map(|p| {
                 let panes = p.panes();
-                panes.iter().copied().zip(drift_core::layout::split_rects(content, panes.len(), p.split_rows, &p.split_sizes)).collect()
+                panes.iter().copied().zip(drift_core::layout::split_rects(content, panes.len(), p.split_rows, &p.split_sizes, (drift_core::layout::SPLIT_GAP as f64 * scale).round() as i32)).collect()
             })
             .unwrap_or_default();
         for pad in &s.pads {
@@ -372,7 +372,7 @@ impl Tabs {
             }
         }
         self.panes = shown.values().copied().collect();
-        let radius = page_radius(crate::units::scale_of(window));
+        let radius = page_radius(scale);
         for (id, v) in &self.views {
             let at = shown.get(id);
             if let Some(r) = at {

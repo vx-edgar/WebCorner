@@ -20,7 +20,7 @@ pub fn monitor_rect(m: &MonitorHandle) -> Rect {
     }
 }
 
-/// Units per logical pixel for this window (its monitor's scale on Windows, 1 on macOS).
+/// Units per logical pixel for this window, as the system last told it (always 1 on macOS).
 pub fn scale_of(window: &Window) -> f64 {
     if LOGICAL { 1.0 } else { window.scale_factor() }
 }

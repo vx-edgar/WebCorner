@@ -129,6 +129,15 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     drift_core::layout::Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
 }
 
+/// WebPad's own pages at exactly the screen's scale, which the window's layout is computed with. Left to itself,
+/// WebView2 multiplies in Windows' "Text size" too, so the bars would outgrow their room. Sites keep following it.
+pub fn fix_scale(view: &wry::WebView, scale: f64) {
+    use wry::WebViewExtWindows;
+    if let Ok(c) = view.controller().cast::<ICoreWebView2Controller3>() {
+        let _ = unsafe { c.SetShouldDetectMonitorScaleChanges(false).and_then(|()| c.SetRasterizationScale(scale)) };
+    }
+}
+
 /// Start WebPad when the user signs in: a value under HKCU\...\Run pointing at this exe.
 pub fn set_open_at_login(on: bool) {
     use windows::Win32::System::Registry::*;

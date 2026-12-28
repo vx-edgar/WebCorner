@@ -13,6 +13,9 @@ pub struct Widget {
     window: Window,
     view: WebView,
     rows: usize,
+    /// The work area it was placed in, and the scale it was last sized for.
+    area: Option<Rect>,
+    scale: f64,
 }
 
 impl Widget {
@@ -38,22 +41,26 @@ impl Widget {
             })
             .build_as_child(&window)
             .ok()?;
-        Some(Widget { window, view, rows: 0 })
+        Some(Widget { window, view, rows: 0, area: None, scale: 0.0 })
     }
 
     /// Show `rows` running downloads from the downloads list JSON, sized to fit, at the work area's bottom-right
-    /// (kept where the user dragged it after the first placement).
+    /// (then kept where the user dragged it, until the screen itself changes).
     pub fn show(&mut self, json: &str, rows: usize, area: Rect, scale: f64) {
+        let moved = self.area != Some(area);
+        // Once placed, it may have been dragged to a screen with another scale.
+        let scale = if moved { scale } else { units::scale_of(&self.window) };
         let px = |v: f64| (v * scale).round() as i32;
-        if rows != self.rows {
+        if moved || rows != self.rows || scale != self.scale {
             let (w, h) = (px(W), px(16.0 + ROW * rows as f64));
-            if self.rows == 0 {
+            if moved {
                 self.window.set_outer_position(units::pos(area.x + area.w - w - px(MARGIN), area.y + area.h - h - px(MARGIN)));
             }
             self.window.set_inner_size(units::size(w, h));
             let _ = self.view.set_bounds(units::bounds(Rect { x: 0, y: 0, w, h }));
             self.window.set_visible(true);
-            self.rows = rows;
+            platform::fix_scale(&self.view, scale);
+            (self.rows, self.area, self.scale) = (rows, Some(area), scale);
         }
         let _ = self.view.evaluate_script(&format!("render({json})"));
     }

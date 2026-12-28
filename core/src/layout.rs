@@ -1,4 +1,5 @@
-//! Window-relative rectangles for the panel's parts.
+//! Window-relative rectangles for the panel's parts, in logical (CSS) pixels like chrome.html;
+//! `Rect::scaled` turns them into screen pixels.
 use crate::session::Edge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +14,17 @@ impl Rect {
     /// Half-open: left/top edges are inside, right/bottom are not.
     pub fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x as f64 && x < (self.x + self.w) as f64 && y >= self.y as f64 && y < (self.y + self.h) as f64
+    }
+
+    pub fn overlaps(&self, o: &Rect) -> bool {
+        self.x < o.x + o.w && o.x < self.x + self.w && self.y < o.y + o.h && o.y < self.y + self.h
+    }
+
+    /// Logical pixels to screen pixels at display scale `k`. The edges are rounded, so neighbours still meet.
+    pub fn scaled(&self, k: f64) -> Rect {
+        let px = |v: i32| (v as f64 * k).round() as i32;
+        let (x, y) = (px(self.x), px(self.y));
+        Rect { x, y, w: px(self.x + self.w) - x, h: px(self.y + self.h) - y }
     }
 }
 
@@ -87,11 +99,11 @@ pub fn dock_content(w: i32, h: i32) -> Rect {
 pub const SPLIT_GAP: i32 = 8; // wide enough to grab and drag
 
 /// `n` equal panes filling `content`, side by side or stacked (`rows`).
-/// `sizes`: each pane's share (summing to 1), as the user dragged them; equal shares when it doesn't fit `n`.
-pub fn split_rects(content: Rect, n: usize, rows: bool, sizes: &[f64]) -> Vec<Rect> {
+/// `gap`: SPLIT_GAP in the units of `content`. `sizes`: each pane's share (summing to 1), as the user dragged them; equal shares when it doesn't fit `n`.
+pub fn split_rects(content: Rect, n: usize, rows: bool, sizes: &[f64], gap: i32) -> Vec<Rect> {
     let n = n.max(1) as i32;
     let total = if rows { content.h } else { content.w };
-    let room = (total - SPLIT_GAP * (n - 1)).max(0);
+    let room = (total - gap * (n - 1)).max(0);
     let share = |i: i32| if sizes.len() == n as usize { sizes[i as usize] } else { 1.0 / n as f64 };
     let mut off = 0;
     (0..n)
@@ -99,7 +111,7 @@ pub fn split_rects(content: Rect, n: usize, rows: bool, sizes: &[f64]) -> Vec<Re
             let start = off;
             // The last pane takes the rounding leftover, so the panes always reach the edge.
             let len = if i == n - 1 { (total - start).max(0) } else { (room as f64 * share(i)).floor() as i32 };
-            off = start + len + SPLIT_GAP;
+            off = start + len + gap;
             let off = start;
             if rows {
                 Rect { x: content.x, y: content.y + off, w: content.w, h: len }
@@ -117,17 +129,17 @@ mod split_tests {
     #[test]
     fn panes_fill_the_content_with_gaps() {
         let c = Rect { x: 5, y: 36, w: 400, h: 600 };
-        assert_eq!(split_rects(c, 1, false, &[]), vec![c]);
-        let cols = split_rects(c, 3, false, &[]);
+        assert_eq!(split_rects(c, 1, false, &[], SPLIT_GAP), vec![c]);
+        let cols = split_rects(c, 3, false, &[], SPLIT_GAP);
         assert_eq!(cols.len(), 3);
         assert_eq!(cols[0], Rect { x: 5, y: 36, w: 128, h: 600 });
         assert_eq!(cols[1].x, 5 + 128 + SPLIT_GAP);
         assert_eq!(cols[2].x + cols[2].w, c.x + c.w);
-        let rows = split_rects(c, 2, true, &[0.25, 0.75]);
+        let rows = split_rects(c, 2, true, &[0.25, 0.75], SPLIT_GAP);
         assert_eq!(rows[0].h, 148);
         assert_eq!(rows[1].y, 36 + 148 + SPLIT_GAP);
         assert_eq!(rows[1].y + rows[1].h, c.y + c.h);
-        let rows = split_rects(c, 2, true, &[]);
+        let rows = split_rects(c, 2, true, &[], SPLIT_GAP);
         assert_eq!(rows[0], Rect { x: 5, y: 36, w: 400, h: 296 });
         assert_eq!(rows[1].y + rows[1].h, c.y + c.h);
     }
@@ -189,6 +201,24 @@ mod tests {
     fn dock_gives_the_page_the_full_width() {
         assert_eq!(dock_content(480, 720), Rect { x: 5, y: 36, w: 470, h: 604 });
         assert_eq!(dock_content(4, 50), Rect { x: 5, y: 36, w: 0, h: 0 });
+    }
+
+    #[test]
+    fn scaled_page_area_clears_the_bars() {
+        // Edgar's Windows PC at 150%: the page covered 40 px of the 120 px dock.
+        for k in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
+            let (w, h) = ((480.0 * k) as i32, (720.0 * k) as i32);
+            let c = dock_content((w as f64 / k) as i32, (h as f64 / k) as i32).scaled(k);
+            assert!(c.y as f64 >= DOCK_TOP_H as f64 * k - 0.5, "{k}: top bar covered");
+            let dock = h as f64 - (c.y + c.h) as f64;
+            assert!((dock - DOCK_H as f64 * k).abs() <= k + 0.5, "{k}: {dock}");
+        }
+    }
+
+    #[test]
+    fn overlaps_needs_shared_area() {
+        assert!(!A.overlaps(&B), "side by side only touch");
+        assert!(B.overlaps(&Rect { x: 1919, y: 0, w: 2, h: 10 }));
     }
 
     #[test]

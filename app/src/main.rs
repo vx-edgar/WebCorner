@@ -132,6 +132,12 @@ pub struct App {
     /// The window's current size in screen units.
     win: (i32, i32),
     scale: f64,
+    /// The window's scale changed, or it was sized for another one: fit it again at the next tick.
+    refit: bool,
+    /// When the scale last changed: just after it, resizes come from the system, not the user.
+    scaled_at: Instant,
+    /// Sliding out would cross a screen with another scale, where Windows resizes the window: appear in place.
+    no_slide: bool,
     start: Instant,
     dirty_since: Option<Instant>,
     last_phase: Phase,
@@ -274,8 +280,9 @@ impl App {
     fn open_address(&mut self, tab: TabId, url: &str, x: f64, w: f64) {
         self.addr_view = None;
         let px = |v: f64| (v * self.scale).round() as i32;
-        let w = px(w.max(360.0)).min(self.win.0 - layout::GRIP * 2);
-        let x = px(x).clamp(layout::GRIP, (self.win.0 - w - layout::GRIP).max(layout::GRIP));
+        let grip = px(layout::GRIP as f64);
+        let w = px(w.max(360.0)).min(self.win.0 - grip * 2);
+        let x = px(x).clamp(grip, (self.win.0 - w - grip).max(grip));
         // Just under the top bar (one dock, vertical tabs), or just above the bottom tab pill.
         let y = if self.dock() { px(layout::DOCK_TOP_H as f64 + 2.0) } else if self.pill() { self.win.1 - px(layout::PILL_H as f64 + 36.0) } else { px(layout::TABBAR_H as f64 + 2.0) };
         let r = Rect { x, y, w, h: px(34.0) };
@@ -295,6 +302,7 @@ impl App {
             .build_as_child(&self.window);
         match built {
             Ok(v) => {
+                platform::fix_scale(&v, self.scale);
                 let _ = v.focus();
                 self.addr_view = Some(v);
             }
@@ -386,7 +394,7 @@ impl App {
     fn refresh_ui(&self) {
         // The page area, in CSS pixels, so split-view dividers can be drawn in the gaps between panes.
         let c = self.content_rect();
-        let k = if cfg!(target_os = "macos") { 1.0 } else { self.window.scale_factor() };
+        let k = self.scale;
         let js = format!(
             "render(Object.assign({}, {{version: \"{}\", devices: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
             commands::ui_state_json(&self.session, self.stay, self.material),
@@ -580,7 +588,12 @@ impl App {
 
     /// Size the window and its views from the settings; position it for the current slide progress.
     fn relayout(&mut self) {
+        if let Some(t) = self.fullscreen {
+            return self.set_fullscreen(t, true);
+        }
         let r = self.panel_rect();
+        let min = |v: f64, room: i32| ((v * self.scale).round() as i32).min(room);
+        self.window.set_min_inner_size(Some(units::size(min(MIN_SIZE.0, self.area.w), min(MIN_SIZE.1, self.area.h))));
         self.window.set_inner_size(units::size(r.w, r.h));
         self.fit_views((r.w, r.h));
         self.place();
@@ -588,24 +601,45 @@ impl App {
 
     fn fit_views(&mut self, (w, h): (i32, i32)) {
         self.win = (w, h);
+        platform::fix_scale(&self.chrome, self.scale);
         let _ = self.chrome.set_bounds(units::bounds(Rect { x: 0, y: 0, w, h }));
         self.sync_tabs();
     }
 
     /// The user dragged a border: keep the new size; the next show re-anchors it to the hot spot.
-    fn on_resized(&mut self, size: (i32, i32)) {
+    fn on_resized(&mut self) {
+        if (units::scale_of(&self.window) - self.scale).abs() > 0.001 {
+            self.refit = true;
+        }
+        if self.refit {
+            return; // the system resized it for another display scale, not the user
+        }
+        let size = units::from_physical(&self.window, self.window.inner_size()); // the event's can be out of date
         if size == self.win || size.0 < 50 || size.1 < 50 {
             return; // our own set_inner_size, or a transient
         }
+        if self.scaled_at.elapsed() < Duration::from_secs(1) {
+            self.refit = true;
+            return;
+        }
+        let old = self.win;
         self.fit_views(size);
+        if self.tabs.panes().len() > 1 {
+            self.refresh_ui(); // the dividers move too
+        }
+        // Only the side that was dragged: the other may be cut to fit a small screen.
         let st = &mut self.session.settings;
-        st.panel_width = (size.0 as f64 / self.scale).round() as u32;
-        st.panel_height = (size.1 as f64 / self.scale).round() as u32;
+        if size.0 != old.0 {
+            st.panel_width = (size.0 as f64 / self.scale).round() as u32;
+        }
+        if size.1 != old.1 {
+            st.panel_height = (size.1 as f64 / self.scale).round() as u32;
+        }
         self.mark_dirty();
     }
 
     fn place(&self) {
-        let p = self.reveal.progress(self.now_ms());
+        let p = if self.no_slide { 1.0 } else { self.reveal.progress(self.now_ms()) };
         let (x, y) = panel_pos(self.session.settings.edge, self.monitor, self.panel_rect(), p);
         self.window.set_outer_position(units::pos(x, y));
     }
@@ -673,7 +707,7 @@ impl App {
 
     fn sync_tabs(&mut self) {
         let content = self.content_rect();
-        self.tabs.sync(&self.window, &self.session, content, &mut self.pads, &self.proxy);
+        self.tabs.sync(&self.window, &self.session, content, self.scale, &mut self.pads, &self.proxy);
         if let Some(t) = self.fullscreen {
             self.tabs.fill(t, Rect { x: 0, y: 0, w: self.win.0, h: self.win.1 });
         }
@@ -701,10 +735,9 @@ impl App {
     /// Content area in window pixels.
     fn content_rect(&self) -> Rect {
         let st = &self.session.settings;
-        if self.dock() {
-            return layout::dock_content(self.win.0, self.win.1);
-        }
-        layout(st.edge, self.win.0, self.win.1, layout::tab_column(st), self.pill()).content
+        let (w, h) = ((self.win.0 as f64 / self.scale) as i32, (self.win.1 as f64 / self.scale) as i32);
+        let c = if self.dock() { layout::dock_content(w, h) } else { layout(st.edge, w, h, layout::tab_column(st), self.pill()).content };
+        c.scaled(self.scale)
     }
 
     /// Pads and tabs in one dock; vertical tabs keep the side strip.
@@ -1383,11 +1416,23 @@ impl App {
         let Some(m) = layout::pick_monitor(&rects, self.monitor, self.panel_rect(), primary) else { return };
         let scale = all.iter().find(|(r, _)| *r == m).map(|(_, s)| *s).unwrap_or(self.scale);
         let area = platform::work_area(m);
-        if m != self.monitor || scale != self.scale || area != self.area {
+        let st = &self.session.settings;
+        let px = |v: u32| (v as f64 * scale).round() as i32;
+        let shown = shown_rect(st.edge, area, px(st.panel_width), px(st.panel_height));
+        let (x, y) = panel_pos(st.edge, m, shown, 0.0);
+        let hidden = Rect { x, y, ..shown };
+        self.no_slide = all.iter().any(|(r, k)| *k != scale && r.overlaps(&hidden));
+        if std::mem::take(&mut self.refit) || m != self.monitor || scale != self.scale || area != self.area {
+            if scale != self.scale {
+                self.scaled_at = Instant::now();
+                self.close_address(); // both were placed at the old scale
+                let _ = self.chrome.evaluate_script("closeMenus()");
+            }
             self.monitor = m;
             self.area = area;
             self.scale = scale;
             self.relayout();
+            self.refresh_ui();
         }
     }
 
@@ -1456,7 +1501,7 @@ impl App {
             }
         }
 
-        if self.last_monitor_check.elapsed() >= Duration::from_secs(1) {
+        if self.refit || self.last_monitor_check.elapsed() >= Duration::from_secs(1) {
             self.last_monitor_check = Instant::now();
             self.check_monitors(target);
         }
@@ -1629,6 +1674,9 @@ fn main() -> wry::Result<()> {
         area,
         win: (shown.w, shown.h),
         scale,
+        refit: true, // it may have been created on a screen with another scale
+        scaled_at: Instant::now(),
+        no_slide: false,
         start: Instant::now(),
         dirty_since: None,
         last_phase: Phase::Hidden,
@@ -1712,8 +1760,9 @@ fn main() -> wry::Result<()> {
                     app.focused = None;
                 }
             }
-            WindowEvent::ScaleFactorChanged { .. } => app.check_monitors(target),
-            WindowEvent::Resized(size) if window_id == app.window.id() => app.on_resized(units::from_physical(&app.window, size)),
+            // Not right here: Windows moves and resizes the window itself once this event is handled.
+            WindowEvent::ScaleFactorChanged { .. } => (app.refit, app.scaled_at) = (true, Instant::now()),
+            WindowEvent::Resized(_) if window_id == app.window.id() => app.on_resized(),
             WindowEvent::CloseRequested if window_id == app.window.id() => {
                 app.save_now();
                 *flow = ControlFlow::Exit;
