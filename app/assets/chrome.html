@@ -10,6 +10,11 @@
   :root { --surf:#2a2d33; --surf2:#33363d; --line:#3a3e46; --card:#24262b; --card2:#2e3137; --menu:#262930; --input:#17181b;
     --hpad:#1f2125; --hph:#bbb; --glyph:#fff; --shadow:#0008; color-scheme:dark; }
   body.glass { --bg:rgba(23,24,27,var(--ga)); --bg2:rgba(32,34,39,calc(var(--ga) * .8)); }
+  /* Off the Mac, dark is Windows 11's own neutral greys (WinUI: window #202020, menus #2c2c2c, text #fff / #c5c5c5).
+     :where keeps the weight of the plain rule, so the light rules below still win. */
+  :root:where(:not(.mac)) { --bg:#202020; --bg2:#2c2c2c; --fg:#fff; --dim:#c5c5c5; --surf:#333; --surf2:#3d3d3d; --line:#444; --card:#2a2a2a; --card2:#333;
+    --menu:#2c2c2c; --input:#1c1c1c; --hpad:#282828; --hph:#c5c5c5; }
+  :where(:root:not(.mac)) body.glass { --bg:rgba(32,32,32,var(--ga)); --bg2:rgba(44,44,44,calc(var(--ga) * .8)); }
   /* The app's theme setting reaches here as the webview's preferred color scheme. */
   @media (prefers-color-scheme: light) {
     :root { --bg:#f4f5f7; --bg2:#e7e9ed; --fg:#1d1f23; --dim:#6b707a; --acc:#2f8f80; --surf:#dcdfe4; --surf2:#d0d4da;
@@ -240,8 +245,11 @@
   #more, #dtitle { display:none; }
   body.dock #more { display:flex; } body.dock #dl, body.dock #gear, body.dock #bell, body.dock #bar #tabs { display:none; }
   body.dock { --strip:0px; --bar:36px; --r:14px; --r2:10px; --bg:#253040; --bg2:#354254; --fg:#eef2f7; --dim:#a3b1c4; --surf:#3a485b; --surf2:#46556a; --line:#4a596e;
-    --card:#2f3b4c; --card2:#394659; --menu:#2b3748; --input:#1b2432; --well:#1b2432b3; --hot:#ffc061; --hotfg:#2b1c05; --glyph:#d6deea; }
+    --card:#2f3b4c; --card2:#394659; --menu:#2b3748; --input:#1b2432; --well:#1b2432b3; --hot:#ffc061; --hotfg:#2b1c05; --glyph:#d6deea; --selfg:#253040; }
   body.dock.glass { --gd:calc(.3 + var(--ga) * .7); --bg:rgba(37,48,64,var(--gd)); --bg2:rgba(58,72,92,var(--gd)); }
+  :where(:root:not(.mac)) body.dock { --bg:#202020; --bg2:#2c2c2c; --fg:#fff; --dim:#c5c5c5; --surf:#333; --surf2:#3d3d3d; --line:#444;
+    --card:#2a2a2a; --card2:#333; --menu:#2c2c2c; --input:#1c1c1c; --well:#1c1c1cb3; --glyph:#e4e4e4; --selfg:#202020; }
+  :where(:root:not(.mac)) body.dock.glass { --bg:rgba(32,32,32,var(--gd)); --bg2:rgba(44,44,44,var(--gd)); }
   @media (prefers-color-scheme: light) {
     body.dock { --bg:#e9eef4; --bg2:#ffffff; --fg:#1b2636; --dim:#56657a; --surf:#d9e1ea; --surf2:#cbd5e0; --line:#c3cedb; --card:#ffffff; --card2:#f1f5f9;
       --menu:#ffffff; --input:#ffffff; --well:#ccd6e1b3; --hot:#a85a00; --hotfg:#fff; --glyph:#33435a; }
@@ -266,7 +274,7 @@
     border:0; border-radius:13px; background:none; box-shadow:none; position:relative; color:var(--glyph); transform-origin:50% 100%; transition:transform .12s ease-out, margin .12s ease-out; }
   body.dock #strip .icon { width:32px !important; min-width:32px; }
   body.dock #strip .pad:hover, body.dock #strip .tab:hover, body.dock #strip .icon:hover { background:color-mix(in srgb, var(--fg) 12%, transparent); }
-  body.dock #strip .pad.sel, body.dock #strip .tab.sel { background:var(--fg); --glyph:#253040; color:var(--glyph); }
+  body.dock #strip .pad.sel, body.dock #strip .tab.sel { background:var(--fg); --glyph:var(--selfg); color:var(--glyph); }
   @media (prefers-color-scheme: light) { body.dock #strip .pad.sel, body.dock #strip .tab.sel { --glyph:#fff; } }
   body.dock #strip .tab.pane:not(.sel) { box-shadow:inset 0 0 0 1.5px var(--dim); }
   body.dock #strip .drop { box-shadow:inset 0 0 0 2px var(--dim); }
