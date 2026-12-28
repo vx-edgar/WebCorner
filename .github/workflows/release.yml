@@ -61,16 +61,17 @@ jobs:
           signed=
           if [ -n "${MAC_SIGN_P12:-}" ]; then
             kc="$RUNNER_TEMP/webpad.keychain-db"
-            security create-keychain -p ci "$kc"
-            security set-keychain-settings "$kc"
-            security unlock-keychain -p ci "$kc"
-            echo "$MAC_SIGN_P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
-            security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$MAC_SIGN_PASSWORD" -T /usr/bin/codesign
-            rm "$RUNNER_TEMP/sign.p12"
-            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$kc" >/dev/null
-            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
-            id=$(security find-certificate -c "WebPad Self Signing" -Z "$kc" | awk '/SHA-1/ {print $NF}')
-            codesign --force --deep --keychain "$kc" -s "$id" "$app" && signed=1 || echo "::warning::certificate signing failed; ad-hoc instead"
+            # Pasted secrets can carry a stray newline or spaces.
+            pw=$(printf %s "${MAC_SIGN_PASSWORD:-}" | tr -d ' \r\n')
+            printf %s "$MAC_SIGN_P12" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/sign.p12" || true
+            security create-keychain -p ci "$kc" && security set-keychain-settings "$kc" && security unlock-keychain -p ci "$kc" \
+              && security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$pw" -T /usr/bin/codesign \
+              && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$kc" >/dev/null \
+              && security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"') \
+              && id=$(security find-certificate -c "WebPad Self Signing" -Z "$kc" | awk '/SHA-1/ {print $NF}') \
+              && codesign --force --deep --keychain "$kc" -s "$id" "$app" && signed=1 \
+              || echo "::warning::certificate signing failed (check MAC_SIGN_P12 and MAC_SIGN_PASSWORD); ad-hoc instead"
+            rm -f "$RUNNER_TEMP/sign.p12"
           fi
           [ -n "$signed" ] || codesign --force --deep -s - "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Authority=WebPad Self Signing|Signature=adhoc'
