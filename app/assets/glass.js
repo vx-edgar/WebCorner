@@ -44,6 +44,7 @@
     body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
     ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
+    ${/Windows/.test(navigator.userAgent) ? "@media (prefers-color-scheme: dark) { html { background: rgba(20, 20, 20, .7) !important; } } /* chrome.html's --gk at the usual Glass */" : ""}
     ${app ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
   // Names this page defines but the lists above miss (apps rename their variables): background-like
   // ones turn to glass, bubble-like ones take the WebPad bubble colors. Looked up again as the app loads.

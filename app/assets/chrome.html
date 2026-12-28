@@ -14,7 +14,9 @@
      :where keeps the weight of the plain rule, so the light rules below still win. */
   :root:where(:not(.mac)) { --bg:#202020; --bg2:#2c2c2c; --fg:#fff; --dim:#c5c5c5; --surf:#333; --surf2:#3d3d3d; --line:#444; --card:#2a2a2a; --card2:#333;
     --menu:#2c2c2c; --input:#1c1c1c; --hpad:#282828; --hph:#c5c5c5; }
-  :where(:root:not(.mac)) body.glass { --bg:rgba(32,32,32,var(--ga)); --bg2:rgba(44,44,44,calc(var(--ga) * .8)); }
+  /* --gk: Edgar wants Mica and Acrylic darker (2026-12-28). Windows 11 ignores a tint on its own backdrop, so the darkness is ours:
+     62% at the clearest Glass to 90%, enough for white text over a white window. */
+  :where(:root:not(.mac)) body.glass { --gk:calc(.59 + var(--ga) * .42); --bg:rgba(20,20,20,var(--gk)); --bg2:rgba(32,32,32,calc(var(--gk) * .8)); }
   /* The app's theme setting reaches here as the webview's preferred color scheme. */
   @media (prefers-color-scheme: light) {
     :root { --bg:#f4f5f7; --bg2:#e7e9ed; --fg:#1d1f23; --dim:#6b707a; --acc:#2f8f80; --surf:#dcdfe4; --surf2:#d0d4da;
@@ -249,7 +251,7 @@
   body.dock.glass { --gd:calc(.3 + var(--ga) * .7); --bg:rgba(37,48,64,var(--gd)); --bg2:rgba(58,72,92,var(--gd)); }
   :where(:root:not(.mac)) body.dock { --bg:#202020; --bg2:#2c2c2c; --fg:#fff; --dim:#c5c5c5; --surf:#333; --surf2:#3d3d3d; --line:#444;
     --card:#2a2a2a; --card2:#333; --menu:#2c2c2c; --input:#1c1c1c; --well:#1c1c1cb3; --glyph:#e4e4e4; --selfg:#202020; }
-  :where(:root:not(.mac)) body.dock.glass { --bg:rgba(32,32,32,var(--gd)); --bg2:rgba(44,44,44,var(--gd)); }
+  :where(:root:not(.mac)) body.dock.glass { --bg:rgba(20,20,20,var(--gk)); --bg2:rgba(32,32,32,var(--gk)); }
   @media (prefers-color-scheme: light) {
     body.dock { --bg:#e9eef4; --bg2:#ffffff; --fg:#1b2636; --dim:#56657a; --surf:#d9e1ea; --surf2:#cbd5e0; --line:#c3cedb; --card:#ffffff; --card2:#f1f5f9;
       --menu:#ffffff; --input:#ffffff; --well:#ccd6e1b3; --hot:#a85a00; --hotfg:#fff; --glyph:#33435a; }
@@ -259,7 +261,7 @@
   body.dock .badge { background:var(--hot); color:var(--hotfg); } body.dock .hdot { background:var(--hot); }
   body.dock #bar { left:0; right:0; padding:0 8px; }
   body.dock #bar .icon { width:28px; height:28px; flex:none; }
-  body.dock #openout { color:var(--fg); } /* readable on the clearest Glass over a bright window, where --dim disappears */
+  body.dock #bar .icon:not(.on), body.dock #dclose { color:var(--fg); } /* readable on the clearest Glass over a bright window, where --dim disappears */
   body.dock #dtitle { display:flex; flex:1; min-width:0; align-items:center; justify-content:center; gap:2px; }
   #dtitle button { min-width:0; height:26px; padding:0 8px; border-radius:var(--r2); } #dtitle button:hover { background:var(--surf); }
   #dname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; } #dclose { flex:none; color:var(--dim); } #dclose svg { width:11px; height:11px; display:block; }
