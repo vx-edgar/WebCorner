@@ -1,6 +1,6 @@
 //! Window-relative rectangles for the panel's parts, in logical (CSS) pixels like chrome.html;
 //! `Rect::scaled` turns them into screen pixels.
-use crate::session::Edge;
+use crate::session::{Edge, MonitorId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -28,18 +28,32 @@ impl Rect {
     }
 }
 
-/// After a display change: the panel's monitor if it's still there (same rect, else same origin),
-/// else the one under the panel's centre, else the primary, else any.
-pub fn pick_monitor(monitors: &[Rect], current: Rect, panel: Rect, primary: Option<Rect>) -> Option<Rect> {
+#[derive(Clone, Debug, PartialEq)]
+pub struct Monitor {
+    pub at: MonitorId,
+    pub rect: Rect,
+    /// Screen units per logical pixel.
+    pub scale: f64,
+    /// The system's main screen.
+    pub main: bool,
+}
+
+/// The monitor with this name; of several (two of the same model on a Mac), the one nearest to where it was.
+pub fn find_monitor<'a>(monitors: &'a [Monitor], id: &MonitorId) -> Option<&'a Monitor> {
+    let far = |m: &Monitor| (m.at.x as i64 - id.x as i64).abs() + (m.at.y as i64 - id.y as i64).abs();
+    monitors.iter().filter(|m| m.at.name == id.name).min_by_key(|m| far(m))
+}
+
+/// The panel's monitor: the one the user chose if it's connected, else the one it's on, else the one
+/// under the panel's centre, else the main one, else any.
+pub fn pick_monitor<'a>(monitors: &'a [Monitor], chosen: Option<&MonitorId>, current: &MonitorId, panel: Rect) -> Option<&'a Monitor> {
     let (cx, cy) = ((panel.x + panel.w / 2) as f64, (panel.y + panel.h / 2) as f64);
-    monitors
-        .iter()
-        .find(|m| **m == current)
-        .or_else(|| monitors.iter().find(|m| (m.x, m.y) == (current.x, current.y)))
-        .or_else(|| monitors.iter().find(|m| m.contains(cx, cy)))
-        .copied()
-        .or(primary)
-        .or_else(|| monitors.first().copied())
+    chosen
+        .and_then(|id| find_monitor(monitors, id))
+        .or_else(|| find_monitor(monitors, current))
+        .or_else(|| monitors.iter().find(|m| m.rect.contains(cx, cy)))
+        .or_else(|| monitors.iter().find(|m| m.main))
+        .or_else(|| monitors.first())
 }
 
 pub const STRIP_W: i32 = 56;
@@ -161,25 +175,35 @@ mod tests {
     const A: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
     const B: Rect = Rect { x: 1920, y: 0, w: 2560, h: 1440 };
 
+    fn mon(name: &str, rect: Rect, main: bool) -> Monitor {
+        Monitor { at: MonitorId { name: name.into(), x: rect.x, y: rect.y }, rect, scale: 1.0, main }
+    }
+    const PANEL: Rect = Rect { x: 4000, y: 0, w: 480, h: 1440 };
+
     #[test]
     fn pick_monitor_keeps_the_panels_monitor() {
-        let panel = Rect { x: 4000, y: 0, w: 480, h: 1440 };
-        assert_eq!(pick_monitor(&[A, B], B, panel, Some(A)), Some(B));
+        let all = [mon("a", A, true), mon("b", B, false)];
+        assert_eq!(pick_monitor(&all, None, &all[1].at, PANEL), Some(&all[1]));
+        // The main screen's resolution changed, which moved the second one.
+        let moved = [mon("a", Rect { w: 2560, ..A }, true), mon("b", Rect { x: 2560, ..B }, false)];
+        assert_eq!(pick_monitor(&moved, None, &all[1].at, PANEL), Some(&moved[1]));
     }
 
     #[test]
-    fn pick_monitor_follows_resolution_change_by_origin() {
-        let smaller = Rect { x: 1920, y: 0, w: 1280, h: 720 };
-        let panel = Rect { x: 4000, y: 0, w: 480, h: 1440 };
-        assert_eq!(pick_monitor(&[A, smaller], B, panel, Some(A)), Some(smaller));
+    fn pick_monitor_takes_the_chosen_one_while_connected() {
+        let all = [mon("a", A, true), mon("b", B, false)];
+        let chosen = Some(&all[1].at);
+        assert_eq!(pick_monitor(&all, chosen, &all[0].at, PANEL), Some(&all[1]));
+        assert_eq!(pick_monitor(&all[..1], chosen, &all[1].at, PANEL), Some(&all[0]), "unplugged: the main one");
+        assert_eq!(pick_monitor(&all, chosen, &all[0].at, PANEL), Some(&all[1]), "back once plugged in again");
+        assert_eq!(pick_monitor(&[], chosen, &all[0].at, PANEL), None);
     }
 
     #[test]
-    fn pick_monitor_falls_back_to_primary_when_unplugged() {
-        let panel = Rect { x: 4000, y: 0, w: 480, h: 1440 };
-        assert_eq!(pick_monitor(&[A], B, panel, Some(A)), Some(A));
-        assert_eq!(pick_monitor(&[A], B, panel, None), Some(A));
-        assert_eq!(pick_monitor(&[], B, panel, None), None);
+    fn two_monitors_of_one_model_are_told_apart_by_place() {
+        let all = [mon("same", A, true), mon("same", B, false)];
+        assert_eq!(find_monitor(&all, &all[1].at), Some(&all[1]));
+        assert_eq!(find_monitor(&all, &MonitorId { x: 2560, ..all[1].at.clone() }), Some(&all[1]));
     }
 
     #[test]

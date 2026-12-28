@@ -29,6 +29,7 @@ pub fn shared_view(s: &Session) -> Session {
     let st = &mut c.settings;
     st.download_dir = None;
     st.sync_dir = None;
+    st.monitor = None;
     st.device_id.clear();
     st.device_name.clear();
     st.open_at_login = true;
@@ -42,7 +43,7 @@ pub fn fingerprint(s: &Session) -> String {
 }
 
 /// Take another computer's pads, tabs and settings, keeping this computer's own: titles, selections,
-/// download folder, sync folder, open-at-login and window material.
+/// download folder, sync folder, monitor, open-at-login and window material.
 pub fn adopt(local: &mut Session, remote: Session) {
     let titles: HashMap<_, _> = local.pads.iter().flat_map(|p| &p.tabs).map(|t| (t.id, t.title.clone())).collect();
     let picks: HashMap<_, _> = local.pads.iter().map(|p| (p.id, p.selected_tab)).collect();
@@ -74,6 +75,7 @@ pub fn adopt(local: &mut Session, remote: Session) {
     let mine = &local.settings;
     s.settings.download_dir = mine.download_dir.clone();
     s.settings.sync_dir = mine.sync_dir.clone();
+    s.settings.monitor = mine.monitor.clone();
     s.settings.device_id = mine.device_id.clone();
     s.settings.device_name = mine.device_name.clone();
     s.settings.open_at_login = mine.open_at_login;
@@ -248,6 +250,7 @@ mod tests {
         s.pads[0].tabs[0].title = "(3) Inbox".into();
         s.select_pad(pad);
         s.settings.download_dir = Some("/tmp".into());
+        s.settings.monitor = Some(Default::default());
         assert_eq!(fingerprint(&s), before);
         s.settings.opacity = 80;
         assert_ne!(fingerprint(&s), before);
@@ -259,6 +262,7 @@ mod tests {
         win.ensure_comms();
         win.add_pad("github.com");
         win.settings.vertical_tabs = true;
+        win.settings.monitor = Some(Default::default());
         let mut mac = Session::default();
         mac.settings.download_dir = Some("/Users/e/Downloads".into());
         mac.settings.open_at_login = false;
@@ -268,6 +272,7 @@ mod tests {
         assert!(mac.settings.vertical_tabs);
         assert_eq!(mac.settings.download_dir, Some("/Users/e/Downloads".into()));
         assert!(!mac.settings.open_at_login);
+        assert_eq!(mac.settings.monitor, None);
         assert!(mac.selected_pad.is_some() && mac.pads.iter().all(|p| p.selected_tab.is_some() != p.comms));
     }
 

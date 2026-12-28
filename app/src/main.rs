@@ -16,9 +16,9 @@ mod widget;
 
 use drift_core::commands::{self, Command};
 use drift_core::download::Status;
-use drift_core::layout::{self, layout, Rect};
+use drift_core::layout::{self, layout, Monitor, Rect};
 use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
-use drift_core::session::{self, Session, TabId, PadId};
+use drift_core::session::{self, MonitorId, Session, TabId, PadId};
 use drift_core::sync::{Device, Place};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -127,6 +127,9 @@ pub struct App {
     /// Which of our windows has focus, if any.
     focused: Option<WindowId>,
     monitor: Rect,
+    monitor_id: MonitorId,
+    /// Every monitor connected now.
+    monitors: Vec<Monitor>,
     /// The monitor minus taskbar, Dock and menu bar.
     area: Rect,
     /// The window's current size in screen units.
@@ -136,7 +139,7 @@ pub struct App {
     refit: bool,
     /// When the scale last changed: just after it, resizes come from the system, not the user.
     scaled_at: Instant,
-    /// Sliding out would cross a screen with another scale, where Windows resizes the window: appear in place.
+    /// Sliding out would cross the next screen (and with another scale there, Windows resizes the window): appear in place.
     no_slide: bool,
     start: Instant,
     dirty_since: Option<Instant>,
@@ -226,14 +229,22 @@ fn data_dir() -> PathBuf {
     new
 }
 
-/// The monitor under the pointer, else the primary one.
-fn pick_monitor(target: &EventLoopWindowTarget<UserEvent>) -> (Rect, f64) {
-    let pointer = units::pointer(target);
-    let under = pointer.and_then(|(x, y)| target.available_monitors().find(|m| units::monitor_rect(m).contains(x, y)));
-    match under.or_else(|| target.primary_monitor()) {
-        Some(m) => (units::monitor_rect(&m), units::scale(&m)),
-        None => (Rect { x: 0, y: 0, w: 1440, h: 900 }, 1.0),
-    }
+fn monitors(target: &EventLoopWindowTarget<UserEvent>) -> Vec<Monitor> {
+    let main = target.primary_monitor().map(|m| units::monitor_rect(&m));
+    target
+        .available_monitors()
+        .map(|m| {
+            let rect = units::monitor_rect(&m);
+            Monitor { at: MonitorId { name: platform::monitor_name(&m), x: rect.x, y: rect.y }, rect, scale: units::scale(&m), main: main == Some(rect) }
+        })
+        .collect()
+}
+
+/// At start: the monitor the user chose, else the one under the pointer, else the main one.
+fn pick_monitor(target: &EventLoopWindowTarget<UserEvent>, all: &[Monitor], chosen: Option<&MonitorId>) -> Monitor {
+    let under = || units::pointer(target).and_then(|(x, y)| all.iter().find(|m| m.rect.contains(x, y)));
+    let found = chosen.and_then(|id| layout::find_monitor(all, id)).or_else(under).or_else(|| all.iter().find(|m| m.main)).or_else(|| all.first());
+    found.cloned().unwrap_or(Monitor { at: MonitorId::default(), rect: Rect { x: 0, y: 0, w: 1440, h: 900 }, scale: 1.0, main: true })
 }
 
 impl App {
@@ -395,11 +406,16 @@ impl App {
         // The page area, in CSS pixels, so split-view dividers can be drawn in the gaps between panes.
         let c = self.content_rect();
         let k = self.scale;
+        let monitors = self.monitors.iter().map(|m| {
+            let r = m.rect;
+            serde_json::json!({"id": m.at, "x": r.x, "y": r.y, "w": r.w, "h": r.h, "main": m.main, "on": m.at == self.monitor_id})
+        });
         let js = format!(
-            "render(Object.assign({}, {{version: \"{}\", devices: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
+            "render(Object.assign({}, {{version: \"{}\", devices: {}, monitors: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
             commands::ui_state_json(&self.session, self.stay, self.material),
             env!("CARGO_PKG_VERSION"),
             self.devices_json,
+            serde_json::Value::from_iter(monitors),
             c.x as f64 / k, c.y as f64 / k, c.w as f64 / k, c.h as f64 / k
         );
         let _ = self.chrome.evaluate_script(&js);
@@ -968,6 +984,11 @@ impl App {
                 s.settings.edge = edge;
                 self.relayout();
             }
+            Command::SetMonitor { monitor } => {
+                s.settings.monitor = Some(monitor);
+                // The next tick moves the panel there (`check_monitors`).
+                self.last_monitor_check = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or(self.last_monitor_check);
+            }
             Command::PinTab { pad, tab, on } => s.set_tab_pinned(pad, tab, on),
             Command::SetTabGroup { pad, tab, group } => s.set_tab_group(pad, tab, group.as_deref()),
             Command::SetOpacity { percent } => {
@@ -1408,20 +1429,23 @@ impl App {
         }
     }
 
-    /// Monitor unplugged or resolution changed: move to the right monitor and re-fit.
+    /// Another monitor chosen, one unplugged, or a resolution changed: move to the right monitor and re-fit.
     fn check_monitors(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let all: Vec<(Rect, f64)> = target.available_monitors().map(|m| (units::monitor_rect(&m), units::scale(&m))).collect();
-        let rects: Vec<Rect> = all.iter().map(|(r, _)| *r).collect();
-        let primary = target.primary_monitor().map(|m| units::monitor_rect(&m));
-        let Some(m) = layout::pick_monitor(&rects, self.monitor, self.panel_rect(), primary) else { return };
-        let scale = all.iter().find(|(r, _)| *r == m).map(|(_, s)| *s).unwrap_or(self.scale);
+        let all = monitors(target);
+        let Some(found) = layout::pick_monitor(&all, self.session.settings.monitor.as_ref(), &self.monitor_id, self.panel_rect()).cloned() else { return };
+        let (m, scale) = (found.rect, found.scale);
+        if found.at != self.monitor_id || all != self.monitors {
+            self.monitor_id = found.at;
+            self.monitors = all;
+            self.refresh_ui();
+        }
         let area = platform::work_area(m);
         let st = &self.session.settings;
         let px = |v: u32| (v as f64 * scale).round() as i32;
         let shown = shown_rect(st.edge, area, px(st.panel_width), px(st.panel_height));
         let (x, y) = panel_pos(st.edge, m, shown, 0.0);
         let hidden = Rect { x, y, ..shown };
-        self.no_slide = all.iter().any(|(r, k)| *k != scale && r.overlaps(&hidden));
+        self.no_slide = self.monitors.iter().any(|o| o.rect != m && o.rect.overlaps(&hidden));
         if std::mem::take(&mut self.refit) || m != self.monitor || scale != self.scale || area != self.area {
             if scale != self.scale {
                 self.scaled_at = Instant::now();
@@ -1612,7 +1636,8 @@ fn main() -> wry::Result<()> {
     platform::configure_event_loop(&mut event_loop);
     let proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
 
-    let (monitor, scale) = pick_monitor(&event_loop);
+    let all_monitors = monitors(&event_loop);
+    let Monitor { at: monitor_id, rect: monitor, scale, .. } = pick_monitor(&event_loop, &all_monitors, session.settings.monitor.as_ref());
     let area = platform::work_area(monitor);
     let px = |v: f64| (v * scale).round() as i32;
     let st = &session.settings;
@@ -1671,6 +1696,8 @@ fn main() -> wry::Result<()> {
         fg_at_show: None,
         focused: None,
         monitor,
+        monitor_id,
+        monitors: all_monitors,
         area,
         win: (shown.w, shown.h),
         scale,

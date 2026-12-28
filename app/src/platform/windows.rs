@@ -113,6 +113,18 @@ pub fn attach_shields(view: &wry::WebView, on: bool) {
     }
 }
 
+/// The device path of the monitor plugged in there; Windows can renumber `DISPLAY2` when a dock is reconnected.
+pub fn monitor_name(m: &tao::monitor::MonitorHandle) -> String {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW};
+    const EDD_GET_DEVICE_INTERFACE_NAME: u32 = 1; // lives in WindowsAndMessaging, not with the function
+    let output = m.name().unwrap_or_default();
+    let mut dd = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    let ok = unsafe { EnumDisplayDevicesW(PCWSTR(HSTRING::from(&output).as_ptr()), 0, &mut dd, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool();
+    let len = dd.DeviceID.iter().position(|&c| c == 0).unwrap_or(dd.DeviceID.len());
+    if ok && len > 0 { String::from_utf16_lossy(&dd.DeviceID[..len]) } else { output }
+}
+
 /// The monitor's rect minus the taskbar, in physical pixels.
 pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     use windows::Win32::Foundation::POINT;

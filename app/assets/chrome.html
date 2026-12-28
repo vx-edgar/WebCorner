@@ -239,6 +239,11 @@
   .hupd { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; }
   .hupd button { width:auto; padding:5px 10px; border-radius:8px; background:var(--surf2); }
   .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
+  /* The screens as they stand on the desk, like the system's display settings. */
+  #screens { position:relative; margin:4px 6px 6px; }
+  .menu #screens button { position:absolute; width:auto; padding:2px; text-align:center; font-size:11px; line-height:1.25; background:var(--surf); overflow:hidden; border:2px solid var(--menu); border-radius:var(--r2); }
+  .menu #screens button.on { background:var(--acc); color:#111; }
+  .menu #screenlbl, .menu #screennote { white-space:normal; }
   #spots { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; padding:4px 6px; }
   .menu #spots button { text-align:center; padding:5px 0; background:var(--surf); }
   .menu #spots button.on { background:var(--acc); color:#111; }
@@ -357,6 +362,7 @@
     <button data-edge="left" title="Left edge">◀</button><span></span><button data-edge="right" title="Right edge">▶</button>
     <button data-edge="bottom_left" title="Bottom-left corner">◣</button><button data-edge="bottom" title="Bottom edge">▼</button><button data-edge="bottom_right" title="Bottom-right corner">◢</button>
   </div>
+  <div id="screenset"><div class="lbl" id="screenlbl"></div><div id="screens"></div><div class="lbl" id="screennote"></div></div>
   <button id="login">Open at login</button>
   <div class="ssec">Look</div>
   <div id="themes"></div>
@@ -547,6 +553,31 @@
     });
     if (c.accent) document.documentElement.style.setProperty("--acc", c.accent); else document.documentElement.style.removeProperty("--acc");
     previewColors();
+  }
+  // Which screen WebPad uses: a small map of them, shown when there is more than one.
+  function renderScreens() {
+    const ms = S.monitors || [], on = ms.find(m => m.on);
+    $("screenset").style.display = ms.length > 1 ? "" : "none";
+    if (ms.length < 2) return;
+    const L = Math.min(...ms.map(m => m.x)), T = Math.min(...ms.map(m => m.y));
+    const W = Math.max(...ms.map(m => m.x + m.w)) - L, H = Math.max(...ms.map(m => m.y + m.h)) - T, k = Math.min(260 / W, 130 / H);
+    $("screenlbl").textContent = "Screen: where WebPad opens" + (S.monitor_chosen ? "" : ". Until you pick one, it's the screen the pointer is on when WebPad starts.");
+    $("screens").style.width = W * k + "px"; $("screens").style.height = H * k + "px";
+    $("screens").replaceChildren(...ms.map(m => {
+      const b = document.createElement("button"), size = `${m.w} × ${m.h}`;
+      b.append(m.main ? "Main" : "Screen", document.createElement("br"), size);
+      b.title = `${m.main ? "Main screen" : "Screen"}, ${size}`;
+      b.className = m.on ? "on" : ""; b.setAttribute("aria-pressed", !!m.on);
+      b.style.cssText = `left:${(m.x - L) * k}px; top:${(m.y - T) * k}px; width:${m.w * k}px; height:${m.h * k}px`;
+      b.onclick = () => { send({ cmd: "set_monitor", monitor: m.id }); closeMenus(); };
+      return b;
+    }));
+    // A hot spot where the next screen begins: the pointer runs on to that screen instead of stopping.
+    const near = (a, b) => Math.abs(a - b) < 3, rows = m => m.y < on.y + on.h && on.y < m.y + m.h, cols = m => m.x < on.x + on.w && on.x < m.x + m.w;
+    const e = S.edge, meets = on && ms.some(m => !m.on && (
+      /right/.test(e) && rows(m) && near(m.x, on.x + on.w) || /left/.test(e) && rows(m) && near(m.x + m.w, on.x) ||
+      /top/.test(e) && cols(m) && near(m.y + m.h, on.y) || /bottom/.test(e) && cols(m) && near(m.y, on.y + on.h)));
+    $("screennote").textContent = meets ? "Another screen starts at your hot spot, so the pointer slips past it. Pick a hot spot on an outer side above." : "";
   }
   function renderMaterials() {
     const active = S.material === "auto" ? (isMac ? "frosted" : "mica") : S.material;
@@ -1163,6 +1194,7 @@
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     renderMaterials();
+    renderScreens();
     renderColors();
     document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
     const TUCK = { top: "M6 15l6-6 6 6", bottom: "M6 9l6 6 6-6", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6" };

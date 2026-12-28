@@ -171,6 +171,11 @@ pub fn attach_shields(view: &wry::WebView, on: bool) {
     CONTROLLERS.with(|cs| cs.borrow_mut().push(Weak::from_retained(&c)));
 }
 
+/// Its model number: two of the same model share it.
+pub fn monitor_name(m: &tao::monitor::MonitorHandle) -> String {
+    m.name().unwrap_or_default()
+}
+
 /// The monitor's rect minus menu bar and Dock, in logical points with a top-left origin like tao's.
 pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     use objc2_app_kit::NSScreen;

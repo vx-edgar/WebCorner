@@ -85,10 +85,21 @@ impl Colors {
     }
 }
 
+/// A monitor, by the system's name for it and where it was in the arrangement.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct MonitorId {
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub edge: Edge,
+    /// The monitor the user chose. None: the one the pointer is on when WebPad starts. Not synced.
+    pub monitor: Option<MonitorId>,
     pub panel_width: u32,
     pub panel_height: u32,
     pub vertical_tabs: bool,
@@ -121,7 +132,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, dock: true, color_icons: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
+        Settings { edge: Edge::Right, monitor: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, dock: true, color_icons: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 

@@ -1,6 +1,6 @@
 //! Commands the chrome UI posts over IPC, and the state it renders.
 use crate::download::DownloadId;
-use crate::session::{Colors, Edge, Material, PadId, Session, TabId, Theme};
+use crate::session::{Colors, Edge, Material, MonitorId, PadId, Session, TabId, Theme};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -66,6 +66,7 @@ pub enum Command {
     /// Where new downloads go.
     ChooseDownloadFolder,
     SetEdge { edge: Edge },
+    SetMonitor { monitor: MonitorId },
     SetMaterial { material: Material },
     SetTheme { theme: Theme },
     SetColors { colors: Colors },
@@ -185,7 +186,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "dock": s.settings.dock, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "monitor_chosen": s.settings.monitor.is_some(), "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "dock": s.settings.dock, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]
@@ -194,6 +195,11 @@ mod tests {
     use crate::session::{Edge, Session};
 
     #[test] fn parses_add_pad() { assert_eq!(parse(r#"{"cmd":"add_pad","url":"x.com"}"#), Some(Command::AddPad { url: "x.com".into() })); }
+    #[test] fn parses_set_monitor() {
+        let monitor = MonitorId { name: r"\\?\DISPLAY#DEL#5".into(), x: -1920, y: 0 };
+        let sent = json!({"cmd": "set_monitor", "monitor": monitor}).to_string();
+        assert_eq!(parse(&sent), Some(Command::SetMonitor { monitor }));
+    }
     #[test] fn parses_set_edge() {
         assert_eq!(parse(r#"{"cmd":"set_edge","edge":"left"}"#), Some(Command::SetEdge { edge: Edge::Left }));
         assert_eq!(parse(r#"{"cmd":"set_edge","edge":"bottom_right"}"#), Some(Command::SetEdge { edge: Edge::BottomRight }));

@@ -21,6 +21,9 @@ pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}
 
 /// macOS only: there a site's pop-up opens under the panel.
 pub fn raise_popups() {}
+pub fn monitor_name(m: &tao::monitor::MonitorHandle) -> String {
+    m.name().unwrap_or_default()
+}
 pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     m
 }
