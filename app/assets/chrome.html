@@ -451,7 +451,7 @@
   let menuAt = "null";
   const setMenu = () => {
     const m = document.querySelector(".menu.open"), r = m && m.getBoundingClientRect();
-    const at = JSON.stringify(r ? { x: r.x, y: r.y, w: r.width, h: r.height, r: parseFloat(getComputedStyle(m).borderTopLeftRadius) || 0 } : null);
+    const at = JSON.stringify(r ? { x: r.x, y: r.y, w: r.width, h: r.height, r: parseFloat(getComputedStyle(m).borderTopLeftRadius) || 0, settings: m.id === "gearmenu" } : null);
     if (at !== menuAt) { menuAt = at; window.ipc.postMessage(`{"menu":${at}}`); }
     if (r) requestAnimationFrame(setMenu);
   };
@@ -484,10 +484,19 @@
   $("gear").onclick = () => {
     const m = $("gearmenu");
     openMenu(m, $("gear"));
+    placeSettings();
+  };
+  // Again on every render: a change made in Settings can move the strip or resize the panel under it.
+  function placeSettings() {
+    const m = $("gearmenu");
+    if (!m.classList.contains("open")) return;
     const strip = docked() ? 0 : $("strip").offsetWidth, w = m.offsetWidth, h = m.offsetHeight;
     m.style.left = (side() === "right" ? (innerWidth - strip - w) / 2 : strip + (innerWidth - strip - w) / 2) + "px";
     m.style.top = Math.max(8, (innerHeight - h) / 2) + "px";
-  };
+  }
+  addEventListener("resize", placeSettings);
+  // Another display scale: the app needs the menu's place again; menus hung on a button would be off it.
+  window.rescaled = () => { if ($("gearmenu").classList.contains("open")) menuAt = ""; else closeMenus(); };
   // A newer WebPad: the strip shows an update button until it's clicked.
   window.showUpdate = v => { UPD.state = "found"; UPD.ver = v; renderUpd(); $("upd").style.display = "flex"; $("upd").disabled = false; $("upd").title = `Update to WebPad ${v}`; };
   window.updateFailed = e => { $("upd").disabled = false; $("upd").classList.remove("busy"); $("upd").title = `Update failed (${e}). Click to try again.`; };
@@ -528,7 +537,7 @@
   }
   window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
-  document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => { send({ cmd: "set_edge", edge: b.dataset.edge }); closeMenus(); });
+  document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => send({ cmd: "set_edge", edge: b.dataset.edge }));
   const isMac = /Mac/.test(navigator.userAgent);
   document.documentElement.classList.toggle("mac", isMac);
   const MATERIALS = isMac
@@ -545,7 +554,7 @@
     const pv = $("spreview").style;
     document.querySelectorAll("[data-c]").forEach(i => pv.setProperty("--pv-" + i.dataset.c, i.value));
   }
-  $("resetcolors").onclick = () => { send({ cmd: "set_colors", colors: {} }); closeMenus(); };
+  $("resetcolors").onclick = () => send({ cmd: "set_colors", colors: {} });
   function renderColors() {
     const c = S.colors || {}, light = matchMedia("(prefers-color-scheme: light)").matches;
     document.querySelectorAll("[data-c]").forEach(i => {
@@ -556,6 +565,7 @@
     if (c.accent) document.documentElement.style.setProperty("--acc", c.accent); else document.documentElement.style.removeProperty("--acc");
     previewColors();
   }
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", renderColors); // the theme arrives after the render
   // Which screen WebPad uses: a small map of them, shown when there is more than one.
   function renderScreens() {
     const ms = S.monitors || [], on = ms.find(m => m.on);
@@ -571,7 +581,7 @@
       b.title = `${m.main ? "Main screen" : "Screen"}, ${size}`;
       b.className = m.on ? "on" : ""; b.setAttribute("aria-pressed", !!m.on);
       b.style.cssText = `left:${(m.x - L) * k}px; top:${(m.y - T) * k}px; width:${m.w * k}px; height:${m.h * k}px`;
-      b.onclick = () => { send({ cmd: "set_monitor", monitor: m.id }); closeMenus(); };
+      b.onclick = () => send({ cmd: "set_monitor", monitor: m.id });
       return b;
     }));
     // A hot spot where the next screen begins: the pointer runs on to that screen instead of stopping.
@@ -587,14 +597,14 @@
       const b = document.createElement("button");
       b.textContent = label;
       if (id === active) b.className = "chk";
-      b.onclick = () => { send({ cmd: "set_material", material: id }); closeMenus(); };
+      b.onclick = () => send({ cmd: "set_material", material: id });
       return b;
     }));
     $("themes").replaceChildren(...[["system", "Match system"], ["dark", "Dark mode"], ["light", "Light mode"]].map(([id, label]) => {
       const b = document.createElement("button");
       b.textContent = label;
       if (id === (S.theme || "system")) b.className = "chk";
-      b.onclick = () => { send({ cmd: "set_theme", theme: id }); closeMenus(); };
+      b.onclick = () => send({ cmd: "set_theme", theme: id });
       return b;
     }));
   }
@@ -1047,8 +1057,8 @@
   const GLASS = [[.74, "A, most solid"], [.47, "B, lighter"], [.28, "C, clear"], [.08, "D, very clear"]];
   const setGlass = n => { const g = GLASS[n] || GLASS[2]; document.documentElement.style.setProperty("--ga", g[0]); $("glassname").textContent = g[1]; };
   $("glass").oninput = () => { setGlass(+$("glass").value); send({ cmd: "set_glass", level: +$("glass").value }); };
-  $("coloricons").onclick = () => { send({ cmd: "set_color_icons", on: !S.color_icons }); closeMenus(); };
-  $("login").onclick = () => { send({ cmd: "set_open_at_login", on: !S.open_at_login }); closeMenus(); };
+  $("coloricons").onclick = () => send({ cmd: "set_color_icons", on: !S.color_icons });
+  $("login").onclick = () => send({ cmd: "set_open_at_login", on: !S.open_at_login });
   // Downloads list: filled by the app via renderDownloads(list).
   const size = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " KB";
   let DL = [];
@@ -1149,7 +1159,7 @@
     const opts = [["Best quality", 0], ...r.heights.map(h => [h >= 2160 ? "4K (" + h + "p)" : h + "p", h])].map(([label, h]) => { const b = el("button", "", label); b.onclick = pick(h); return b; });
     m.replaceChildren(title, ...opts);
   };
-  $("dockset").onclick = () => { send({ cmd: "set_dock", on: S.dock === false }); closeMenus(); };
+  $("dockset").onclick = () => send({ cmd: "set_dock", on: S.dock === false });
   $("more").onclick = () => { if ($("moremenu").classList.contains("open")) closeMenus(); else openMenu($("moremenu"), $("more")); };
   $("mbell").onclick = () => { $("bell").click(); closeMenus(); };
   $("mdl").onclick = () => { closeMenus(); showDownloads(); };
@@ -1164,12 +1174,12 @@
     if (on) $("bar").append($("stay"), $("tuck")); else $("upd").before($("stay"), $("tuck"));
   }
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
-  $("sync").onclick = () => { send({ cmd: "choose_sync_folder" }); closeMenus(); };
-  $("nosync").onclick = () => { send({ cmd: "stop_sync" }); closeMenus(); };
+  $("sync").onclick = () => send({ cmd: "choose_sync_folder" });
+  $("nosync").onclick = () => send({ cmd: "stop_sync" });
   $("devname").onkeydown = e => { if (e.key === "Enter" && $("devname").value.trim()) { send({ cmd: "set_device_name", name: $("devname").value }); $("devname").blur(); } };
-  $("cpill").onclick = () => { send({ cmd: "set_comms_pill", on: !S.comms_pill }); closeMenus(); };
-  $("ppill").onclick = () => { send({ cmd: "set_pads_pill", on: !S.pads_pill }); closeMenus(); };
-  $("vtabs").onclick = () => { send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs }); closeMenus(); };
+  $("cpill").onclick = () => send({ cmd: "set_comms_pill", on: !S.comms_pill });
+  $("ppill").onclick = () => send({ cmd: "set_pads_pill", on: !S.pads_pill });
+  $("vtabs").onclick = () => send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs });
 
   // Split view: grab the gap between two panes and drag to resize them.
   const GAP = 8;
@@ -1214,6 +1224,7 @@
     document.body.className = side() + (S.material === "plain" ? "" : " glass") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (docked() ? " dock" : !S.home && !S.vertical_tabs && cur() && (cur().comms ? S.comms_pill !== false : S.pads_pill) ? " pill" : "") + (S.color_icons ? " coloricons" : "");
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
+    placeSettings();
     renderMaterials();
     renderScreens();
     renderColors();

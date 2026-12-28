@@ -155,8 +155,8 @@ pub struct App {
     mods: tao::keyboard::ModifiersState,
     /// The address box dropped below a tab, while it's open.
     addr_view: Option<WebView>,
-    /// The open menu or Settings in the chrome, and its corner radius.
-    menu: Option<(Rect, i32)>,
+    /// The open menu or Settings in the chrome, its corner radius, and whether it is Settings.
+    menu: Option<(Rect, i32, bool)>,
     /// The floating downloads window, while downloads run and the user hasn't closed it.
     widget: Option<widget::Widget>,
     widget_closed: bool,
@@ -324,7 +324,7 @@ impl App {
     /// The chrome is one page under the page views. While a menu is open it goes above them, cut away
     /// where they are except for the menu, so the menu floats over the page.
     fn float_menu(&self) {
-        let cut = self.menu.map(|(menu, r)| platform::Cut { size: self.win, panes: self.tabs.panes(), pane_radius: tabs::page_radius(self.scale), menu, menu_radius: r });
+        let cut = self.menu.map(|(menu, r, _)| platform::Cut { size: self.win, panes: self.tabs.panes(), pane_radius: tabs::page_radius(self.scale), menu, menu_radius: r });
         platform::float_chrome(&self.chrome, cut);
     }
 
@@ -1449,8 +1449,8 @@ impl App {
         if std::mem::take(&mut self.refit) || m != self.monitor || scale != self.scale || area != self.area {
             if scale != self.scale {
                 self.scaled_at = Instant::now();
-                self.close_address(); // both were placed at the old scale
-                let _ = self.chrome.evaluate_script("closeMenus()");
+                self.close_address(); // it and the menus were placed at the old scale
+                let _ = self.chrome.evaluate_script("rescaled()");
             }
             self.monitor = m;
             self.area = area;
@@ -1480,7 +1480,8 @@ impl App {
             monitor: self.monitor,
             // Shown: where the window really is, which differs from panel_rect() after a resize drag.
             panel: if matches!(self.reveal.phase, Phase::Shown) { units::window_rect(&self.window) } else { self.panel_rect() },
-            editing: self.editing,
+            // Settings too: picking another hot spot or screen moves the panel out from under the pointer.
+            editing: self.editing || self.menu.is_some_and(|(_, _, settings)| settings),
             popup_open: false,
             pinned: self.stay || self.fullscreen.is_some(),
             app_focused,
@@ -1565,16 +1566,16 @@ fn addr_message(body: &str) -> Option<(TabId, String, f64, f64)> {
     Some((a.get("tab")?.as_str()?.parse().ok()?, a.get("url")?.as_str()?.to_string(), a.get("x")?.as_f64()?, a.get("w")?.as_f64()?))
 }
 
-/// `{"menu":{"x":..,"y":..,"w":..,"h":..,"r":..}}` (CSS pixels) or `{"menu":null}` from chrome.html:
+/// `{"menu":{"x":..,"y":..,"w":..,"h":..,"r":..,"settings":..}}` (CSS pixels) or `{"menu":null}` from chrome.html:
 /// where the open menu is, in screen units.
-fn menu_message(body: &str, scale: f64) -> Option<Option<(Rect, i32)>> {
+fn menu_message(body: &str, scale: f64) -> Option<Option<(Rect, i32, bool)>> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let m = v.get("menu")?;
     if m.is_null() {
         return Some(None);
     }
     let px = |k: &str| Some((m.get(k)?.as_f64()? * scale).round() as i32);
-    Some(Some((Rect { x: px("x")?, y: px("y")?, w: px("w")?, h: px("h")? }, px("r")?)))
+    Some(Some((Rect { x: px("x")?, y: px("y")?, w: px("w")?, h: px("h")? }, px("r")?, m.get("settings")?.as_bool()?)))
 }
 
 /// `{"resize":"nw"}` from chrome.html: a mouse-down on the panel's border.
@@ -1807,8 +1808,8 @@ mod tests {
 
     #[test]
     fn menu_message_scales_and_clears() {
-        let at = menu_message(r#"{"menu":{"x":10,"y":20.5,"w":100,"h":50,"r":14}}"#, 2.0);
-        assert_eq!(at, Some(Some((Rect { x: 20, y: 41, w: 200, h: 100 }, 28))));
+        let at = menu_message(r#"{"menu":{"x":10,"y":20.5,"w":100,"h":50,"r":14,"settings":true}}"#, 2.0);
+        assert_eq!(at, Some(Some((Rect { x: 20, y: 41, w: 200, h: 100 }, 28, true))));
         assert_eq!(menu_message(r#"{"menu":null}"#, 2.0), Some(None));
         assert_eq!(menu_message(r#"{"editing":true}"#, 2.0), None);
     }
