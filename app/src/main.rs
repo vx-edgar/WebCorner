@@ -19,6 +19,7 @@ use drift_core::download::Status;
 use drift_core::layout::{self, layout, Rect};
 use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
 use drift_core::session::{self, Session, TabId, PadId};
+use drift_core::sync::{Device, Place};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
@@ -41,6 +42,10 @@ pub enum UserEvent {
     PagePressed,
     TabUrl(TabId, String),
     TabTitle(TabId, String),
+    /// Where the user is on a page; `true` = they just did something there.
+    Place(TabId, Place, bool),
+    /// Load this tab's page again at its saved address (it holds nothing unsent).
+    Rebuild(TabId),
     /// A Comms page's unread chats by kind, as JSON of numbers.
     ChatCounts(TabId, String),
     NewTab(PadId, String),
@@ -96,6 +101,12 @@ pub enum UserEvent {
     UpdateFailed(String),
 }
 
+/// True in a page where typed text is still waiting to be sent (editing.js notes the field).
+const TYPED_JS: &str = "(window.__wpTyped?.isConnected && !!(window.__wpTyped.value ?? window.__wpTyped.textContent ?? '').trim())";
+/// This computer's place is written at most this often while the panel is open, so the cloud drive isn't kept busy.
+const PLACE_EVERY: Duration = Duration::from_secs(10);
+/// Another computer unused this long has been left: this one gets ready where it was.
+const LEFT_MS: u64 = 20_000;
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// Smallest panel, in logical pixels.
 const MIN_SIZE: (f64, f64) = (360.0, 320.0);
@@ -159,7 +170,19 @@ pub struct App {
     last_revive: Instant,
     /// What this computer last wrote as its place (`sync::device_fingerprint`), and the other computers' places as JSON for the UI.
     device_last: String,
+    device_written: Instant,
     devices_json: String,
+    /// When the user last did something in WebPad on this computer (epoch ms), also in earlier runs.
+    used_at: u64,
+    /// Where they are on each page used this run.
+    places: std::collections::HashMap<TabId, Place>,
+    /// What was last picked up from another computer: its last use, and all of it (`device_fingerprint`).
+    taken: (u64, String),
+    /// The tab picked up and its place, until the user does something here. Its page is still being
+    /// loaded for them, so where it redirects (a sign-in, say) isn't saved or synced.
+    picked: Option<(TabId, Option<Place>)>,
+    /// The panel just opened: pick up now, whatever is newer.
+    revealed: bool,
     /// When the Messenger tab was last sent back from the feed: once in 3 s, so a redirect can't loop.
     bounced: Option<Instant>,
     /// PDF links that asked for a new tab, by address, and their pad: if it's no PDF, it opens there.
@@ -461,16 +484,81 @@ impl App {
             }
             return;
         };
-        let here = drift_core::sync::here(&self.session, epoch_ms());
+        let mut here = drift_core::sync::here(&self.session, if self.used_at > 0 { self.used_at } else { epoch_ms() });
+        here.used_at = self.used_at;
+        here.place = here.tab.and_then(|t| self.places.get(&t)).filter(|p| p.url == here.url).cloned();
         let fp = drift_core::sync::device_fingerprint(&here);
-        if fp != self.device_last && drift_core::sync::write_device(&dir, &here).is_ok() {
+        let due = self.device_written.elapsed() >= PLACE_EVERY || matches!(self.reveal.phase, Phase::Hidden);
+        if due && fp != self.device_last && drift_core::sync::write_device(&dir, &here).is_ok() {
             self.device_last = fp;
+            self.device_written = Instant::now();
         }
-        let json = serde_json::to_string(&drift_core::sync::others(&dir, &self.session.settings.device_id)).unwrap_or_else(|_| "[]".into());
+        let mut others = drift_core::sync::others(&dir, &self.session.settings.device_id);
+        let revealed = std::mem::take(&mut self.revealed);
+        if let Some(d) = drift_core::sync::newer(&others, self.used_at).filter(|_| self.fullscreen.is_none()) {
+            let fp = drift_core::sync::device_fingerprint(&Device { title: String::new(), ..d.clone() });
+            let left = epoch_ms().saturating_sub(d.used_at) >= LEFT_MS;
+            if (revealed && fp != self.taken.1) || (left && d.used_at != self.taken.0) {
+                let d = d.clone();
+                if self.pick_up(&d) {
+                    self.taken = (d.used_at, fp);
+                }
+            }
+        }
+        for d in &mut others {
+            (d.used_at, d.place, d.tabs) = (0, None, Vec::new()); // the list doesn't show these: no redraw when they change
+        }
+        let json = serde_json::to_string(&others).unwrap_or_else(|_| "[]".into());
         if json != self.devices_json {
             self.devices_json = json;
             self.refresh_ui();
         }
+    }
+
+    /// Open the pad, tab and place another computer is at.
+    fn pick_up(&mut self, d: &Device) -> bool {
+        let in_step = drift_core::sync::fingerprint(&self.session) == self.sync_last;
+        if !drift_core::sync::pick_up(&mut self.session, d) {
+            return false;
+        }
+        if in_step {
+            // Its address for the tab may be ahead of the shared file: writing ours now could undo a change on its way.
+            self.sync_last = drift_core::sync::fingerprint(&self.session);
+        }
+        self.picked = d.tab.map(|t| (t, d.place.clone()));
+        if let Some(t) = d.tab {
+            self.tabs.start_paused(t);
+            if let Some(v) = self.tabs.get(t) {
+                if d.url.starts_with("http") && v.url().is_ok_and(|u| u != d.url) {
+                    let p = self.proxy.clone();
+                    let _ = v.evaluate_script_with_callback(TYPED_JS, move |r| {
+                        if r.trim() != "true" {
+                            let _ = p.send_event(UserEvent::Rebuild(t));
+                        }
+                    });
+                } else {
+                    self.go_to_place(t);
+                }
+            }
+        }
+        self.sync_tabs();
+        self.refresh_ui();
+        self.mark_dirty();
+        true
+    }
+
+    fn go_to_place(&self, tab: TabId) {
+        if let (Some((t, Some(place))), Some(v)) = (&self.picked, self.tabs.get(tab)) {
+            if *t == tab {
+                let _ = v.evaluate_script(&format!("window.__wpPlace && window.__wpPlace({})", serde_json::to_string(place).unwrap_or_default()));
+            }
+        }
+    }
+
+    /// The user did something here: this is now the computer the others pick up from.
+    fn used(&mut self) {
+        self.used_at = epoch_ms();
+        self.picked = None;
     }
 
     /// Start syncing through a folder. If another computer already syncs there, take its setup
@@ -547,8 +635,8 @@ impl App {
                 let o = a.clone();
                 // 3: answered, and sound or video is playing.
                 // 3 also when text typed into the page is still waiting to be sent, so it isn't let go.
-                let js = "[...document.querySelectorAll('video,audio')].some(m => !m.paused) || (window.__wpTyped?.isConnected && (window.__wpTyped.value ?? window.__wpTyped.textContent ?? '').trim()) ? 3 : 1";
-                let _ = v.evaluate_script_with_callback(js, move |r| o.store(match r.trim() { "1" => 1, "3" => 3, _ => 2 }, Ordering::Relaxed));
+                let js = format!("[...document.querySelectorAll('video,audio')].some(m => !m.paused) || {TYPED_JS} ? 3 : 1");
+                let _ = v.evaluate_script_with_callback(&js, move |r| o.store(match r.trim() { "1" => 1, "3" => 3, _ => 2 }, Ordering::Relaxed));
                 a
             };
             let chrome = ask(&self.chrome);
@@ -633,6 +721,7 @@ impl App {
     }
 
     fn apply(&mut self, c: Command, target: &EventLoopWindowTarget<UserEvent>, flow: &mut ControlFlow) {
+        self.used();
         let by_key = matches!(c, Command::SelectTabIndex { .. } | Command::SelectPadIndex { .. } | Command::CloseActiveTab | Command::HibernateActiveTab | Command::ReopenClosedTab);
         let s = &mut self.session;
         match c {
@@ -900,6 +989,11 @@ impl App {
                 return;
             }
             Command::StopSync => s.settings.sync_dir = None,
+            Command::PickUp { device } => {
+                let Some(d) = s.settings.sync_dir.as_ref().and_then(|dir| drift_core::sync::read_device(dir, &device)) else { return };
+                self.pick_up(&d);
+                return;
+            }
             Command::PinPad { pad, on } => s.pin_pad(pad, on),
             Command::SetDeviceName { name } => {
                 let n: String = name.trim().chars().take(40).collect();
@@ -965,6 +1059,7 @@ impl App {
             }
             UserEvent::PageEditing(b) => self.editing = b,
             UserEvent::PagePressed => {
+                self.used();
                 if self.menu.is_some() {
                     let _ = self.chrome.evaluate_script("closeMenus()");
                 }
@@ -1134,6 +1229,7 @@ impl App {
                 }
             }
             UserEvent::PageLoaded(tab) => {
+                self.go_to_place(tab);
                 // Only the page on screen, so pages restored in the background don't pull the user away.
                 if self.session.home || self.session.active_tab().is_none_or(|(p, t)| t != tab || p == session::PDF_PAD) {
                     return;
@@ -1200,6 +1296,30 @@ impl App {
                 }
             }
             UserEvent::ContentRules(chunks) => platform::compile_rules(chunks),
+            UserEvent::Place(tab, place, acted) => {
+                if acted {
+                    self.used();
+                }
+                if place.url.is_empty() {
+                    return;
+                }
+                // Sites that change pages without loading one (YouTube, Gmail) only show up here.
+                let old = self.session.pads.iter().flat_map(|p| &p.tabs).find(|t| t.id == tab).map(|t| t.url.clone());
+                if old.is_some_and(|u| u != place.url) {
+                    self.on_user_event(UserEvent::TabUrl(tab, place.url.clone()), target, flow);
+                }
+                self.places.insert(tab, place);
+            }
+            UserEvent::Rebuild(tab) => {
+                self.tabs.forget(&[tab]);
+                self.sync_tabs();
+                if self.focused.is_some() {
+                    if let Some(v) = self.tabs.active(&self.session) {
+                        let _ = v.focus();
+                    }
+                }
+            }
+            UserEvent::TabUrl(tab, _) if self.picked.as_ref().is_some_and(|(t, _)| *t == tab) => {}
             UserEvent::TabUrl(tab, url) => {
                 let quiet = self.bounced.is_none_or(|t| t.elapsed() > Duration::from_secs(3));
                 if let Some(back) = self.session.page_url(tab, &url).filter(|_| quiet) {
@@ -1292,6 +1412,7 @@ impl App {
                     platform::before_show(target);
                     self.fg_at_show = platform::foreground();
                     self.window.set_visible(true);
+                    self.revealed = true;
                 }
                 Phase::Hidden => {
                     self.addr_view = None;
@@ -1332,7 +1453,7 @@ impl App {
             }
         }
         self.sync_widget(target);
-        if self.last_sync_check.elapsed() >= Duration::from_secs(2) {
+        if self.revealed || self.last_sync_check.elapsed() >= Duration::from_secs(2) {
             self.last_sync_check = Instant::now();
             self.sync_pull();
             self.sync_devices();
@@ -1525,12 +1646,20 @@ fn main() -> wry::Result<()> {
         last_probe: Instant::now(),
         last_revive: Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now),
         device_last: String::new(),
+        device_written: Instant::now(),
+        used_at: 0,
+        places: Default::default(),
+        taken: Default::default(),
+        picked: None,
+        revealed: false,
         devices_json: "[]".into(),
         bounced: None,
         tray: None,
         update: None,
     };
     app.sync_last = drift_core::sync::fingerprint(&app.session);
+    let st = &app.session.settings;
+    app.used_at = st.sync_dir.as_ref().and_then(|d| drift_core::sync::read_device(d, &st.device_id)).map_or(0, |d| d.used_at);
     app.apply_theme();
     app.refresh_downloads();
     app.sync_tabs();

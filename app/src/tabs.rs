@@ -3,6 +3,7 @@ use crate::UserEvent;
 use drift_core::commands::{self, Command};
 use drift_core::layout::Rect;
 use drift_core::session::{is_pdf_url, Pad, PadId, Session, TabId, Theme, PDF_PAD};
+use drift_core::sync::Place;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoopProxy;
@@ -279,6 +280,13 @@ impl Tabs {
         }
     }
 
+    /// If this tab's page isn't loaded, it starts paused when it is.
+    pub fn start_paused(&mut self, tab: TabId) {
+        if !self.views.contains_key(&tab) {
+            self.restore.insert(tab);
+        }
+    }
+
     /// Runs every few seconds: hidden Comms pages that have loaded go back to normal background speed,
     /// and pages of other pads unseen for IDLE are let go, unless they play sound or video (`playing`).
     /// True when a view was let go.
@@ -404,6 +412,16 @@ fn page_url_message(body: &str) -> Option<String> {
     let url = v.get("pageUrl")?.as_str()?;
     let u = url::Url::parse(url).ok().filter(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| h == "facebook.com" || h.ends_with(".facebook.com")))?;
     Some(u.to_string())
+}
+
+/// `{"place":{..},"acted":true}` from place.js. Web addresses only; none = just that the page was used.
+fn place_message(body: &str) -> Option<(Place, bool)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let mut p: Place = serde_json::from_value(v.get("place")?.clone()).ok()?;
+    if !(p.url.starts_with("https://") || p.url.starts_with("http://")) {
+        p = Place::default();
+    }
+    Some((p, v.get("acted")?.as_bool()?))
 }
 
 fn zoom_message(body: &str) -> Option<i32> {
@@ -543,6 +561,7 @@ fn build_view(
         .with_initialization_script_for_main_only(include_str!("../assets/fullscreen.js").replace("__WP_POLY__", if cfg!(target_os = "macos") { "true" } else { "false" }), false)
         .with_initialization_script_for_main_only(if paused { paused_js() } else { String::new() }, false)
         .with_initialization_script(notify_js)
+        .with_initialization_script(if pad == PDF_PAD { String::new() } else { include_str!("../assets/place.js").replace("__WP_COMMS__", if comms { "true" } else { "false" }) })
         .with_initialization_script(if comms { include_str!("../assets/chat-counts.js") } else { "" })
         .with_initialization_script(if comms { include_str!("../assets/fb-messages.js") } else { "" })
         .with_initialization_script(if comms { include_str!("../assets/wa-pdf.js") } else { "" })
@@ -553,6 +572,10 @@ fn build_view(
             }
             if let Some(on) = match req.body().as_str() { r#"{"fullscreen":true}"# => Some(true), r#"{"fullscreen":false}"# => Some(false), _ => None } {
                 let _ = p_ipc.send_event(UserEvent::Fullscreen(tab, on));
+                return;
+            }
+            if let Some((place, acted)) = place_message(req.body()) {
+                let _ = p_ipc.send_event(UserEvent::Place(tab, place, acted));
                 return;
             }
             if let Some(url) = not_pdf_message(req.body()) {
@@ -677,6 +700,14 @@ mod tests {
         assert_eq!(super::page_url_message(r#"{"pageUrl":"https://www.facebook.com/messages/t/1"}"#).as_deref(), Some("https://www.facebook.com/messages/t/1"));
         assert!(super::page_url_message(r#"{"pageUrl":"https://evil.com/"}"#).is_none());
         assert!(super::page_url_message(r#"{"pageUrl":"javascript:alert(1)"}"#).is_none());
+    }
+
+    #[test]
+    fn place_message_keeps_only_web_addresses() {
+        let (p, acted) = super::place_message(r#"{"place":{"url":"https://x.com/a","y":120,"el":"","t":0,"d":0},"acted":true}"#).unwrap();
+        assert!(acted && p.y == 120.0 && p.url == "https://x.com/a");
+        assert_eq!(super::place_message(r#"{"place":{"url":"file:///etc/passwd","y":9},"acted":false}"#), Some((Default::default(), false)));
+        assert_eq!(super::place_message(r#"{"editing":true}"#), None);
     }
 
     #[test]

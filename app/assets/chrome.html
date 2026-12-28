@@ -377,6 +377,7 @@
   <button id="sync">Sync with my other computers…</button>
   <div class="lbl" id="devlbl">This computer's name (Enter to save)</div>
   <input id="devname" placeholder="e.g. MacBook" spellcheck="false" aria-label="This computer's name" maxlength="40">
+  <div class="lbl" id="devlist"></div>
   <button id="nosync">Stop syncing</button>
   <div class="ssec">About</div>
   <div class="hupd"></div><hr>
@@ -855,6 +856,7 @@
     svg.innerHTML = `<polyline points="${pts}"/>`;
     return svg;
   }
+  const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
   function renderHome() {
     if (document.activeElement && document.activeElement.closest(".hfav, .hfind")) return; // typing a favorite or a search: don't wipe it
     const dock = docked(), col = el("div", dock ? "hdock" : "hcol");
@@ -901,7 +903,6 @@
     if ((S.devices || []).length) {
       const pc = el("div", "hcard");
       pc.append(el("div", "lbl", "Pick up from"));
-      const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
       for (const d of S.devices) {
         const r = el("div", "hn"), txt = el("div", "hnt");
         txt.append(el("b", "", d.name || "Another computer"), el("div", "dsub", (d.title || d.url || "Home") + " · " + ago(d.saved_at)));
@@ -910,7 +911,8 @@
         r.append(ic, txt);
         r.onclick = () => {
           const p = S.pads.find(p => p.id === d.pad), t = p && p.tabs.find(t => t.id === d.tab);
-          if (p) { send({ cmd: "select_pad", pad: p.id }); if (t) send({ cmd: "select_tab", pad: p.id, tab: t.id }); }
+          if (p && (t || !d.tab)) send({ cmd: "pick_up", device: d.id });
+          else if (p) send({ cmd: "select_pad", pad: p.id });
           else if (d.url) send({ cmd: "add_pad", url: d.url });
         };
         pc.append(r);
@@ -1208,6 +1210,10 @@
     $("sync").className = S.sync ? "chk" : "";
     $("nosync").style.display = S.sync ? "" : "none";
     $("devlbl").style.display = $("devname").style.display = S.sync ? "" : "none";
+    $("devlist").style.display = S.sync ? "" : "none";
+    const devs = S.devices || [];
+    $("devlist").textContent = devs.length ? "Continues from: " + devs.map(d => `${d.name || "Another computer"} (${ago(d.saved_at)})`).join(", ")
+      : "No other computer here yet. On the other one, pick this same folder.";
     if (document.activeElement !== $("devname")) $("devname").value = S.device_name || "";
     if (document.activeElement !== $("opacity")) $("opacity").value = S.opacity;
     if (document.activeElement !== $("glass")) { $("glass").value = S.glass ?? 2; setGlass(S.glass ?? 2); }

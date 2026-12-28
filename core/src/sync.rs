@@ -106,6 +106,66 @@ pub struct Device {
     pub tab: Option<TabId>,
     pub title: String,
     pub url: String,
+    /// When the user last did something in WebPad there. 0 = a version before 0.1.28, which doesn't say.
+    pub used_at: u64,
+    /// Its Home is showing.
+    pub home: bool,
+    /// The tab each pad is on.
+    pub tabs: Vec<(PadId, TabId)>,
+    /// How far down the open page, and into its video.
+    pub place: Option<Place>,
+}
+
+/// Where the user is on a page (place.js).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Place {
+    pub url: String,
+    /// Pixels scrolled, in the page or in the element `el` (a CSS path).
+    pub y: f64,
+    pub el: String,
+    /// Seconds into the video, and its length.
+    pub t: f64,
+    pub d: f64,
+}
+
+/// The other computer to pick up from by itself: the one used last, if that was after this one.
+pub fn newer(others: &[Device], used_at: u64) -> Option<&Device> {
+    others.iter().filter(|d| d.used_at > used_at).max_by_key(|d| d.used_at)
+}
+
+/// Open what another computer has open. False, and nothing changed, if there's nothing to open or
+/// its tab hasn't come through the sync folder yet.
+pub fn pick_up(s: &mut Session, d: &Device) -> bool {
+    let has = |s: &Session, pad: PadId, tab: TabId| s.pads.iter().any(|p| p.id == pad && p.tabs.iter().any(|t| t.id == tab));
+    match (d.pad, d.tab) {
+        (Some(p), Some(t)) if !has(s, p, t) => return false,
+        (Some(p), None) if !s.pads.iter().any(|x| x.id == p) => return false,
+        (None, _) if !d.home => return false,
+        _ => {}
+    }
+    for (pad, tab) in &d.tabs {
+        if let Some(p) = s.pads.iter_mut().find(|p| p.id == *pad) {
+            if let Some(t) = p.tabs.iter_mut().find(|t| t.id == *tab) {
+                t.asleep = false;
+                p.selected_tab = Some(*tab);
+            }
+        }
+    }
+    if let Some(pad) = d.pad {
+        s.select_pad(pad);
+        match d.tab {
+            Some(tab) => {
+                s.select_tab(pad, tab);
+                if d.url.starts_with("https://") || d.url.starts_with("http://") {
+                    s.set_tab_url(tab, &d.url);
+                }
+            }
+            None => s.show_comms_home(pad),
+        }
+    }
+    (s.home, s.home_downloads) = (d.home, false);
+    true
 }
 
 const DEVICE_PREFIX: &str = "webpad-device-";
@@ -121,6 +181,9 @@ pub fn here(s: &Session, now_ms: u64) -> Device {
         tab: tab.map(|t| t.id),
         title: tab.map(|t| t.title.clone()).or(pad.map(|p| p.name.clone())).unwrap_or_default(),
         url: tab.map(|t| t.url.clone()).unwrap_or_default(),
+        home: s.home,
+        tabs: s.pads.iter().filter(|p| p.id != PDF_PAD).filter_map(|p| Some((p.id, p.selected_tab?))).collect(),
+        ..Default::default()
     }
 }
 
@@ -134,6 +197,11 @@ pub fn write_device(dir: &Path, d: &Device) -> std::io::Result<()> {
     let tmp = dir.join(format!("{name}.tmp"));
     std::fs::write(&tmp, serde_json::to_string_pretty(d)?)?;
     std::fs::rename(&tmp, dir.join(name))
+}
+
+/// This computer's own file, from its last run.
+pub fn read_device(dir: &Path, id: &str) -> Option<Device> {
+    serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{DEVICE_PREFIX}{id}.json"))).ok()?).ok()
 }
 
 /// The other computers syncing through `dir`, most recently active first.
@@ -231,6 +299,32 @@ mod tests {
         assert_eq!(o.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Office PC", "MacBook"]);
         assert_eq!((o[0].title.as_str(), o[0].tab), ("Example", s.pads[0].selected_tab));
         assert!(fingerprint(&s).contains("\"device_name\":\"\""), "names stay on each computer");
+    }
+
+    #[test]
+    fn picks_up_the_other_computers_pad_tab_and_address() {
+        let mut mac = Session::default();
+        mac.ensure_comms();
+        let a = mac.add_pad("a.com").unwrap();
+        let b = mac.add_pad("b.com").unwrap();
+        let b2 = mac.new_tab(b, "b.com/two").unwrap();
+        let mut win = Session::default();
+        adopt(&mut win, write_read(&mac));
+        win.select_pad(a);
+        mac.select_pad(b);
+        let d = Device { used_at: 9, ..here(&mac, 9) };
+        assert!(newer(std::slice::from_ref(&d), 9).is_none() && newer(std::slice::from_ref(&d), 8).is_some());
+        assert!(pick_up(&mut win, &Device { url: "https://b.com/three".into(), ..d.clone() }));
+        assert_eq!(win.active_tab(), Some((b, b2)));
+        assert_eq!(win.pads.iter().flat_map(|p| &p.tabs).find(|t| t.id == b2).unwrap().url, "https://b.com/three");
+        // A tab opened a moment ago whose sync file is still on its way: wait, unchanged.
+        mac.new_tab(b, "b.com/new");
+        let before = win.clone();
+        assert!(!pick_up(&mut win, &here(&mac, 10)));
+        assert_eq!(win, before);
+        mac.home = true;
+        adopt(&mut win, write_read(&mac));
+        assert!(pick_up(&mut win, &here(&mac, 11)) && win.home);
     }
 
     fn write_read(s: &Session) -> Session {

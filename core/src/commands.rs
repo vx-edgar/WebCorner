@@ -82,6 +82,8 @@ pub enum Command {
     SetGlass { level: u8 },
     ChooseSyncFolder,
     StopSync,
+    /// Home's "Pick up from": open what that computer has open.
+    PickUp { device: String },
     PinPad { pad: PadId, on: bool },
     SetDeviceName { name: String },
     PinTab { pad: PadId, tab: TabId, on: bool },
