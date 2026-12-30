@@ -90,6 +90,10 @@ pub struct Settings {
     pub edge: Edge,
     /// The monitor the user chose. None: the one the pointer is on when WebPad starts. Not synced.
     pub monitor: Option<MonitorId>,
+    /// The panel stays where the user put it (`float_at`) and fades in and out there. Neither is synced.
+    pub detached: bool,
+    /// Its top left corner in screen units; kept while attached, for the next time.
+    pub float_at: Option<(i32, i32)>,
     pub panel_width: u32,
     pub panel_height: u32,
     pub vertical_tabs: bool,
@@ -130,7 +134,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, monitor: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, see_through: 35, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
+        Settings { edge: Edge::Right, monitor: None, detached: false, float_at: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, see_through: 35, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 

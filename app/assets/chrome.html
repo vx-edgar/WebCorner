@@ -73,6 +73,7 @@
   .hhead { padding:16px 14px 6px; } .htitle { font-size:18px; font-weight:600; }
   .divider { position:fixed; cursor:col-resize; z-index:2; display:flex; align-items:center; justify-content:center; }
   .divider.rows { cursor:row-resize; }
+  .detached #bar, .detached #dname { cursor:grab; }
   .divider::after { content:""; width:2px; height:32px; border-radius:1px; background:var(--dim); opacity:.6; }
   .divider.rows::after { width:32px; height:2px; }
   .divider:hover::after { background:var(--acc); opacity:1; }
@@ -318,12 +319,12 @@
   body .hfind input:focus, body .dladd input:focus { outline:2px solid var(--acc); outline-offset:-1px; } .menu input:focus { border-color:var(--acc); }
   @media (prefers-reduced-motion: reduce) { body.dock #strip * { transition:none !important; } }
   /* On/off settings are switches, one-of-a-few settings a row of buttons. */
-  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill) { display:flex; align-items:center; gap:12px; padding:9px 10px; }
-  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill) > span { flex:1; }
+  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill) { display:flex; align-items:center; gap:12px; padding:9px 10px; }
+  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill) > span { flex:1; }
   .spane button small { display:block; margin-top:2px; font-size:11.5px; line-height:1.3; color:var(--dim); }
-  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill)::before { content:""; order:1; flex:none; width:34px; height:20px; border-radius:10px;
+  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill)::before { content:""; order:1; flex:none; width:34px; height:20px; border-radius:10px;
     background:radial-gradient(circle at 10px 10px, #fff 7px, transparent 7.5px) var(--off); }
-  .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill).chk::before { content:""; background:radial-gradient(circle at 24px 10px, var(--onacc) 7px, transparent 7.5px) var(--acc); }
+  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill).chk::before { content:""; background:radial-gradient(circle at 24px 10px, var(--onacc) 7px, transparent 7.5px) var(--acc); }
   #themes { display:flex; gap:3px; margin:2px 6px 8px; padding:3px; border-radius:var(--r2); background:var(--surf); }
   #themes button { flex:1; padding:6px 4px; text-align:center; font-size:12.5px; border-radius:calc(var(--r2) - 2px); }
   #themes .chk { background:var(--acc); color:var(--onacc); } #themes .chk::before { content:none; }
@@ -406,6 +407,7 @@
     <button data-edge="left" title="Left edge">◀</button><span></span><button data-edge="right" title="Right edge">▶</button>
     <button data-edge="bottom_left" title="Bottom-left corner">◣</button><button data-edge="bottom" title="Bottom edge">▼</button><button data-edge="bottom_right" title="Bottom-right corner">◢</button>
   </div>
+  <button id="detach"><span>Detach<small>Put WebPad anywhere: drag it by its top line. The hot spot still opens it</small></span></button>
   <div id="screenset"><div class="lbl" id="screenlbl"></div><div id="screens"></div><div class="lbl" id="screennote"></div></div>
   <button id="login"><span>Open at login<small>Starts WebPad with the computer</small></span></button>
   <div class="ssec">Look</div>
@@ -481,6 +483,20 @@
     const d = gripDir(e);
     if (d && e.button === 0) { e.preventDefault(); e.stopPropagation(); window.ipc.postMessage(JSON.stringify({ resize: d })); }
   }, true);
+
+  // Detached: the top line (and the empty part of the side strip) moves the panel. The app does the moving.
+  let held = null, moved = false;
+  addEventListener("mousedown", e => {
+    moved = false;
+    const free = e.target.closest("#bar, #strip") && !e.target.closest("button:not(#dname), input, [draggable=true]");
+    held = S.detached && e.button === 0 && free ? [e.screenX, e.screenY, e.clientX, e.clientY] : null;
+  });
+  addEventListener("mousemove", e => {
+    if (!held || !(e.buttons & 1) || Math.hypot(e.screenX - held[0], e.screenY - held[1]) < 4) return;
+    window.ipc.postMessage(JSON.stringify({ move: held.slice(2) }));
+    held = null; moved = true; closeMenus();
+  });
+  addEventListener("click", e => { if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true); // let go after a move, not a click
 
   // Keep the panel open while typing here, same as in pages.
   const editable = e => e.target.matches && e.target.matches("input, textarea, [contenteditable]");
@@ -603,6 +619,7 @@
   window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => send({ cmd: "set_edge", edge: b.dataset.edge }));
+  $("detach").onclick = () => send({ cmd: "set_detached", on: !S.detached });
   const isMac = /Mac/.test(navigator.userAgent);
   document.documentElement.classList.toggle("mac", isMac);
   // Built-in colors, shown in the pickers until the user picks their own (dark / light).
@@ -638,7 +655,7 @@
     if (ms.length < 2) return;
     const L = Math.min(...ms.map(m => m.x)), T = Math.min(...ms.map(m => m.y));
     const W = Math.max(...ms.map(m => m.x + m.w)) - L, H = Math.max(...ms.map(m => m.y + m.h)) - T, k = Math.min(260 / W, 130 / H);
-    $("screenlbl").textContent = "Screen: where WebPad opens" + (S.monitor_chosen ? "" : ". Until you pick one, it's the screen the pointer is on when WebPad starts.");
+    $("screenlbl").textContent = (S.detached ? "Screen: where the hot spot is" : "Screen: where WebPad opens") + (S.monitor_chosen ? "" : ". Until you pick one, it's the screen the pointer is on when WebPad starts.");
     $("screens").style.width = W * k + "px"; $("screens").style.height = H * k + "px";
     $("screens").replaceChildren(...ms.map(m => {
       const b = document.createElement("button"), size = `${m.w} × ${m.h}`;
@@ -1343,7 +1360,7 @@
   window.render = state => {
     mergeCounts(state);
     S = state;
-    document.body.className = side() + (S.glass ? " glass" : "") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (docked() ? " dock" : !S.home && !S.vertical_tabs && cur() && (cur().comms ? S.comms_pill !== false : S.pads_pill) ? " pill" : "") + (S.color_icons ? " coloricons" : "");
+    document.body.className = side() + (S.glass ? " glass" : "") + (S.vertical_tabs ? " vtabs" : "") + (S.vertical_tabs && S.tabs_collapsed ? " tcol" : "") + (docked() ? " dock" : !S.home && !S.vertical_tabs && cur() && (cur().comms ? S.comms_pill !== false : S.pads_pill) ? " pill" : "") + (S.color_icons ? " coloricons" : "") + (S.detached ? " detached" : "");
     FOLD.title = S.tabs_collapsed ? "Expand tabs" : "Collapse tabs to icons";
     FOLD.firstChild.innerHTML = (side() === "right") === !S.tabs_collapsed ? '<path d="M9 6l6 6-6 6"/>' : '<path d="M15 6l-6 6 6 6"/>';
     placeSettings();
@@ -1351,8 +1368,8 @@
     renderScreens();
     renderColors();
     document.querySelectorAll("[data-edge]").forEach(b => b.classList.toggle("on", b.dataset.edge === S.edge));
-    const TUCK = { top: "M12 20V9M7 13l5-5 5 5M5 4h14", bottom: "M12 4v11M7 11l5 5 5-5M5 20h14", left: "M20 12H9M13 7l-5 5 5 5M4 5v14", right: "M4 12h11M11 7l5 5-5 5M20 5v14" };
-    const dir = S.edge === "top" || S.edge === "bottom" ? S.edge : side();
+    const TUCK = { top: "M12 20V9M7 13l5-5 5 5M5 4h14", bottom: "M12 4v11M7 11l5 5 5-5M5 20h14", left: "M20 12H9M13 7l-5 5 5 5M4 5v14", right: "M4 12h11M11 7l5 5-5 5M20 5v14", fade: "M6 12h12" };
+    const dir = S.detached ? "fade" : S.edge === "top" || S.edge === "bottom" ? S.edge : side();
     $("tuck").firstChild.innerHTML = `<path d="${TUCK[dir]}"/>`;
     placeDock(docked());
     $("dtitle").before(TABS); // out of the dock before its pads are rebuilt
@@ -1390,7 +1407,8 @@
     $("coloricons").className = S.color_icons ? "chk" : "";
     renderUpd();
     $("login").className = S.open_at_login ? "chk" : "";
-    for (const id of ["login", "coloricons", "vtabs", "dockset", "cpill", "ppill"]) { $(id).setAttribute("role", "switch"); $(id).setAttribute("aria-checked", $(id).className === "chk"); }
+    $("detach").className = S.detached ? "chk" : "";
+    for (const id of ["login", "detach", "coloricons", "vtabs", "dockset", "cpill", "ppill"]) { $(id).setAttribute("role", "switch"); $(id).setAttribute("aria-checked", $(id).className === "chk"); }
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";
     $("nosync").style.display = S.sync ? "" : "none";

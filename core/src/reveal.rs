@@ -1,6 +1,6 @@
 //! When the panel slides in and out. Pure: the app feeds it pointer and focus each tick.
 pub use crate::layout::Rect;
-use crate::session::Edge;
+use crate::session::{Edge, Settings};
 
 pub const EDGE_PX: f64 = 2.0;
 /// Corner hot spots: a square this big at the corner.
@@ -8,6 +8,10 @@ pub const CORNER_PX: f64 = 6.0;
 pub const DWELL_MS: u64 = 100;
 pub const LEAVE_GRACE_MS: u64 = 400;
 pub const SLIDE_MS: u64 = 260;
+/// A detached panel fades instead of sliding.
+pub const FADE_MS: u64 = 140;
+/// A detached panel can be far from the hot spot: how long the pointer has to get there.
+pub const REACH_MS: u64 = 3000;
 pub const LEAVE_MARGIN_PX: f64 = 8.0;
 
 pub struct Inputs {
@@ -20,6 +24,8 @@ pub struct Inputs {
     /// The Stay button.
     pub pinned: bool,
     pub app_focused: bool,
+    /// The panel sits where the user put it, not at the hot spot.
+    pub detached: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +45,10 @@ pub struct Reveal {
     focus_pending: bool,
     /// Shown, and the pointer has left the hot spot since: a fresh touch can toggle a pinned panel.
     left_spot: bool,
+    /// The pointer has been on the panel since it began to show.
+    reached: bool,
+    /// How long showing and hiding take.
+    anim_ms: u64,
 }
 
 impl Default for Reveal {
@@ -81,18 +91,25 @@ fn ease(t: f32) -> f32 {
 
 impl Reveal {
     pub fn new() -> Self {
-        Reveal { phase: Phase::Hidden, edge_since: None, away_since: None, tucked: false, focus_pending: false, left_spot: false }
+        Reveal { phase: Phase::Hidden, edge_since: None, away_since: None, tucked: false, focus_pending: false, left_spot: false, reached: false, anim_ms: SLIDE_MS }
     }
 
     fn start_showing(&mut self, now: u64) {
-        self.phase = Phase::Showing { since_ms: now };
+        // Turned around halfway out: carry on from there.
+        let done = match self.phase {
+            Phase::Hiding { since_ms } => self.anim_ms.saturating_sub(now.saturating_sub(since_ms)),
+            _ => 0,
+        };
+        self.phase = Phase::Showing { since_ms: now.saturating_sub(done) };
         self.focus_pending = true;
         self.away_since = None;
         self.left_spot = false;
+        self.reached = false;
     }
 
     pub fn tick(&mut self, edge: Edge, i: &Inputs) {
         let now = i.now_ms;
+        self.anim_ms = if i.detached { FADE_MS } else { SLIDE_MS };
         let at_edge = in_edge_zone(edge, i.monitor, i.pointer);
         if at_edge {
             self.edge_since.get_or_insert(now);
@@ -110,7 +127,7 @@ impl Reveal {
                 }
             }
             Phase::Showing { since_ms } => {
-                if now.saturating_sub(since_ms) >= SLIDE_MS {
+                if now.saturating_sub(since_ms) >= self.anim_ms {
                     self.phase = Phase::Shown;
                 }
             }
@@ -127,13 +144,15 @@ impl Reveal {
                     let (l, t, r, b) = grown(i.panel, LEAVE_MARGIN_PX);
                     let (x, y) = i.pointer;
                     let inside = x >= l && x < r && y >= t && y < b;
+                    self.reached |= inside;
+                    let grace = if i.detached && !self.reached { REACH_MS } else { LEAVE_GRACE_MS };
                     // The hot spot can lie outside the panel now that it's smaller than the screen
                     // (a corner over the taskbar, an edge above it); resting there must not hide it.
                     if inside || at_edge || i.editing {
                         self.away_since = None;
                     } else {
                         let since = *self.away_since.get_or_insert(now);
-                        if now.saturating_sub(since) >= LEAVE_GRACE_MS {
+                        if now.saturating_sub(since) >= grace {
                             self.phase = Phase::Hiding { since_ms: now };
                         }
                     }
@@ -143,7 +162,7 @@ impl Reveal {
                 let back = i.app_focused && (at_edge || i.panel.contains(i.pointer.0, i.pointer.1));
                 if back && !self.tucked {
                     self.start_showing(now);
-                } else if now.saturating_sub(since_ms) >= SLIDE_MS {
+                } else if now.saturating_sub(since_ms) >= self.anim_ms {
                     self.phase = Phase::Hidden;
                 }
             }
@@ -152,7 +171,7 @@ impl Reveal {
 
     /// 0.0 hidden … 1.0 shown, eased.
     pub fn progress(&self, now_ms: u64) -> f32 {
-        let t = |since: u64| now_ms.saturating_sub(since) as f32 / SLIDE_MS as f32;
+        let t = |since: u64| now_ms.saturating_sub(since) as f32 / self.anim_ms as f32;
         match self.phase {
             Phase::Hidden => 0.0,
             Phase::Shown => 1.0,
@@ -199,6 +218,22 @@ pub fn shown_rect(edge: Edge, area: Rect, w: i32, h: i32) -> Rect {
     Rect { x, y, w, h }
 }
 
+/// A detached panel, moved as little as needed to be whole inside the work `area`.
+pub fn float_rect((x, y): (i32, i32), area: Rect, w: i32, h: i32) -> Rect {
+    let (w, h) = (w.min(area.w), h.min(area.h));
+    Rect { x: x.clamp(area.x, area.x + area.w - w), y: y.clamp(area.y, area.y + area.h - h), w, h }
+}
+
+/// The panel when fully shown, on a screen with this work `area` and scale.
+pub fn panel_rect(s: &Settings, area: Rect, scale: f64) -> Rect {
+    let px = |v: u32| (v as f64 * scale).round() as i32;
+    let (w, h) = (px(s.panel_width), px(s.panel_height));
+    match s.float_at {
+        Some(at) if s.detached => float_rect(at, area, w, h),
+        _ => shown_rect(s.edge, area, w, h),
+    }
+}
+
 /// Window position at slide `progress`: it slides out past the monitor's edge, sideways for
 /// left/right sides and corners, vertically for top/bottom.
 pub fn panel_pos(edge: Edge, monitor: Rect, shown: Rect, progress: f32) -> (i32, i32) {
@@ -220,7 +255,7 @@ mod tests {
     const MON: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
     fn panel() -> Rect { Rect { x: 1440, y: 0, w: 480, h: 1080 } }
     fn inp(now_ms: u64, pointer: (f64, f64)) -> Inputs {
-        Inputs { now_ms, pointer, monitor: MON, panel: panel(), editing: false, pinned: false, app_focused: true }
+        Inputs { now_ms, pointer, monitor: MON, panel: panel(), editing: false, pinned: false, app_focused: true, detached: false }
     }
     fn is_showing(p: Phase) -> bool { matches!(p, Phase::Showing { .. }) }
     fn is_hiding(p: Phase) -> bool { matches!(p, Phase::Hiding { .. }) }
@@ -449,6 +484,46 @@ mod tests {
         assert_eq!(shown_rect(Edge::Top, AREA, 480, 720), Rect { x: 720, y: 0, w: 480, h: 720 });
         // Too big: shrunk to the work area, never over the taskbar.
         assert_eq!(shown_rect(Edge::Bottom, AREA, 3000, 2000), AREA);
+    }
+
+    #[test]
+    fn detached_panel_waits_for_the_pointer_then_hides_as_usual() {
+        let p = Rect { x: 300, y: 200, w: 480, h: 720 };
+        let at = |t, pointer| Inputs { panel: p, detached: true, ..inp(t, pointer) };
+        let mut r = Reveal::new();
+        run(&mut r, Edge::TopRight, 0, 300, |t| at(t, (1919.0, 0.0)));
+        assert_eq!(r.phase, Phase::Shown, "the corner opens it, quicker than a slide");
+        run(&mut r, Edge::TopRight, 310, 2500, |t| at(t, (1200.0, 100.0)));
+        assert_eq!(r.phase, Phase::Shown, "on the way to it");
+        run(&mut r, Edge::TopRight, 2510, 2600, |t| at(t, (500.0, 400.0)));
+        run(&mut r, Edge::TopRight, 2610, 3300, |t| at(t, (1200.0, 100.0)));
+        assert_eq!(r.phase, Phase::Hidden, "left after being on it");
+        // Never reached: it goes by itself.
+        run(&mut r, Edge::TopRight, 4000, 4300, |t| at(t, (1919.0, 0.0)));
+        assert_eq!(r.phase, Phase::Shown);
+        run(&mut r, Edge::TopRight, 4310, 7600, |t| at(t, (1200.0, 100.0)));
+        assert_eq!(r.phase, Phase::Hidden);
+    }
+
+    #[test]
+    fn turning_back_halfway_does_not_jump() {
+        let mut r = shown();
+        run(&mut r, Edge::Right, 1000, 1410, |t| inp(t, (100.0, 500.0)));
+        let before = r.progress(1500);
+        r.tick(Edge::Right, &inp(1500, (1600.0, 500.0)));
+        assert!(is_showing(r.phase));
+        assert!((r.progress(1500) - before).abs() < 0.01, "{before} {}", r.progress(1500));
+    }
+
+    #[test]
+    fn detached_panel_stays_whole_on_screen() {
+        let mut s = Settings { edge: Edge::BottomRight, float_at: Some((300, 200)), ..Settings::default() };
+        assert_eq!(panel_rect(&s, AREA, 1.0), Rect { x: 1440, y: 312, w: 480, h: 720 }, "attached: the spot is only remembered");
+        s.detached = true;
+        assert_eq!(panel_rect(&s, AREA, 1.0), Rect { x: 300, y: 200, w: 480, h: 720 });
+        assert_eq!(panel_rect(&s, AREA, 1.5), Rect { x: 300, y: 0, w: 720, h: 1032 });
+        s.float_at = Some((-500, 5000));
+        assert_eq!(panel_rect(&s, AREA, 1.0), Rect { x: 0, y: 312, w: 480, h: 720 });
     }
 
     #[test]

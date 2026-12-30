@@ -19,6 +19,33 @@ pub fn hwnd(_window: &tao::window::Window) -> Option<isize> {
 }
 pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}
 
+pub fn set_opacity(window: &tao::window::Window, p: f32) {
+    use gtk::prelude::WidgetExt;
+    use tao::platform::unix::WindowExtUnix;
+    // The X window itself: GTK's own opacity leaves out the web views, which are X windows inside it.
+    if let Some(w) = window.gtk_window().window() {
+        w.set_opacity(p as f64);
+    }
+}
+pub fn cloak(_window: &tao::window::Window, _on: bool) {}
+/// X is asked directly: GDK looks up the window under the pointer too, and dies when that one just closed.
+pub fn mouse_down() -> bool {
+    use x11_dl::xlib;
+    thread_local! {
+        static X: Option<(xlib::Xlib, *mut xlib::Display)> = (|| {
+            let x = xlib::Xlib::open().ok()?;
+            let d = unsafe { (x.XOpenDisplay)(std::ptr::null()) };
+            (!d.is_null()).then_some((x, d))
+        })();
+    }
+    X.with(|x| {
+        let Some((x, d)) = x else { return false };
+        let (mut root, mut child, mut rx, mut ry, mut wx, mut wy, mut mask) = (0, 0, 0, 0, 0, 0, 0);
+        unsafe { (x.XQueryPointer)(*d, (x.XDefaultRootWindow)(*d), &mut root, &mut child, &mut rx, &mut ry, &mut wx, &mut wy, &mut mask) };
+        mask & xlib::Button1Mask != 0
+    })
+}
+
 /// macOS only: there a site's pop-up opens under the panel.
 pub fn raise_popups() {}
 pub fn monitor_name(m: &tao::monitor::MonitorHandle) -> String {

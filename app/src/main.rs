@@ -17,7 +17,7 @@ mod widget;
 use drift_core::commands::{self, Command};
 use drift_core::download::Status;
 use drift_core::layout::{self, layout, Monitor, Rect};
-use drift_core::reveal::{panel_pos, shown_rect, Inputs, Phase, Reveal};
+use drift_core::reveal::{self, panel_pos, Inputs, Phase, Reveal};
 use drift_core::session::{self, MonitorId, Session, TabId, PadId};
 use drift_core::sync::{Device, Place};
 use std::path::PathBuf;
@@ -134,7 +134,9 @@ pub struct App {
     monitor_id: MonitorId,
     /// Every monitor connected now.
     monitors: Vec<Monitor>,
-    /// The monitor minus taskbar, Dock and menu bar.
+    /// The monitor the panel is on: `monitor` (which has the hot spot), unless detached onto another.
+    on: Rect,
+    /// `on` minus taskbar, Dock and menu bar.
     area: Rect,
     /// The window's current size in screen units.
     win: (i32, i32),
@@ -145,6 +147,8 @@ pub struct App {
     scaled_at: Instant,
     /// Sliding out would cross the next screen (and with another scale there, Windows resizes the window): appear in place.
     no_slide: bool,
+    /// The user is dragging the detached panel: where they hold it, in logical pixels from its corner.
+    moving: Option<(f64, f64)>,
     start: Instant,
     dirty_since: Option<Instant>,
     last_phase: Phase,
@@ -260,9 +264,7 @@ impl App {
 
     /// The panel's rect on screen when fully shown.
     fn panel_rect(&self) -> Rect {
-        let st = &self.session.settings;
-        let px = |v: u32| (v as f64 * self.scale).round() as i32;
-        shown_rect(st.edge, self.area, px(st.panel_width), px(st.panel_height))
+        reveal::panel_rect(&self.session.settings, self.area, self.scale)
     }
 
     fn refresh_downloads(&mut self) {
@@ -712,13 +714,41 @@ impl App {
         if size.1 != old.1 {
             st.panel_height = (size.1 as f64 / self.scale).round() as u32;
         }
+        if st.detached {
+            let r = units::window_rect(&self.window); // the left or top border moves the corner too
+            st.float_at = Some((r.x, r.y));
+        }
         self.mark_dirty();
     }
 
     fn place(&self) {
-        let p = if self.no_slide { 1.0 } else { self.reveal.progress(self.now_ms()) };
-        let (x, y) = panel_pos(self.session.settings.edge, self.monitor, self.panel_rect(), p);
+        let p = self.reveal.progress(self.now_ms());
+        let st = &self.session.settings;
+        platform::set_opacity(&self.window, if st.detached { p } else { 1.0 });
+        // A full-screen video fades where it is.
+        let shown = if st.detached && self.fullscreen.is_some() { self.on } else { self.panel_rect() };
+        let (x, y) = panel_pos(st.edge, self.monitor, shown, if self.no_slide || st.detached { 1.0 } else { p });
         self.window.set_outer_position(units::pos(x, y));
+    }
+
+    /// The detached panel follows the pointer until the button is let go, whole on the screen the
+    /// pointer is on. Done here and not by the system, whose own window dragging snaps to screen edges.
+    fn drag_panel(&mut self, (gx, gy): (f64, f64), (x, y): (f64, f64)) {
+        if !platform::mouse_down() {
+            self.moving = None;
+            self.mark_dirty();
+            return;
+        }
+        let Some(m) = self.monitors.iter().find(|m| m.rect.contains(x, y)) else { return };
+        let area = if m.rect == self.on { self.area } else { platform::work_area(m.rect) };
+        self.refit |= m.rect != self.on;
+        let st = &mut self.session.settings;
+        st.float_at = Some(((x - gx * m.scale).round() as i32, (y - gy * m.scale).round() as i32));
+        let r = reveal::panel_rect(st, area, m.scale);
+        st.float_at = Some((r.x, r.y));
+        if !self.refit {
+            self.place();
+        }
     }
 
     /// Pages whose engine process died are brought back. macOS kills every page process when its
@@ -797,7 +827,7 @@ impl App {
     /// A video fills the whole screen, or goes back into the panel.
     fn set_fullscreen(&mut self, tab: TabId, on: bool) {
         if on {
-            let m = self.monitor;
+            let m = self.on;
             self.fullscreen = Some(tab);
             self.win = (m.w, m.h); // before the resize, so on_resized takes it as our own
             self.window.set_outer_position(units::pos(m.x, m.y));
@@ -1051,6 +1081,12 @@ impl App {
                 // The next tick moves the panel there (`check_monitors`).
                 self.last_monitor_check = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or(self.last_monitor_check);
             }
+            Command::SetDetached { on } => {
+                let r = reveal::panel_rect(&s.settings, self.area, self.scale);
+                s.settings.detached = on;
+                s.settings.float_at.get_or_insert((r.x, r.y));
+                self.refit = true; // its old place may be on another screen
+            }
             Command::PinTab { pad, tab, on } => s.set_tab_pinned(pad, tab, on),
             Command::SetTabGroup { pad, tab, group } => s.set_tab_group(pad, tab, group.as_deref()),
             Command::SetSeeThrough { percent } => {
@@ -1163,6 +1199,8 @@ impl App {
                     self.close_address();
                 } else if let Some(dir) = resize_message(&body) {
                     let _ = self.window.drag_resize_window(dir); // macOS: unsupported, its native borders resize
+                } else if let Some(hold) = move_message(&body) {
+                    self.moving = self.session.settings.detached.then_some(hold);
                 } else if body.contains("\"widget\":\"close\"") {
                     self.widget = None;
                     self.widget_closed = true;
@@ -1493,26 +1531,30 @@ impl App {
     fn check_monitors(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         let all = monitors(target);
         let Some(found) = layout::pick_monitor(&all, self.session.settings.monitor.as_ref(), &self.monitor_id, self.panel_rect()).cloned() else { return };
-        let (m, scale) = (found.rect, found.scale);
+        let m = found.rect;
+        let st = &self.session.settings;
+        // Detached: sized for the screen it was put on, or the hot spot's while that one is unplugged.
+        let float = st.float_at.filter(|_| st.detached).and_then(|(x, y)| all.iter().find(|o| o.rect.contains(x as f64, y as f64)));
+        let (on, scale) = float.map_or((m, found.scale), |o| (o.rect, o.scale));
         if found.at != self.monitor_id || all != self.monitors {
             self.monitor_id = found.at;
             self.monitors = all;
             self.refresh_ui();
         }
-        let area = platform::work_area(m);
+        let area = platform::work_area(on);
         let st = &self.session.settings;
-        let px = |v: u32| (v as f64 * scale).round() as i32;
-        let shown = shown_rect(st.edge, area, px(st.panel_width), px(st.panel_height));
+        let shown = reveal::panel_rect(st, area, scale);
         let (x, y) = panel_pos(st.edge, m, shown, 0.0);
         let hidden = Rect { x, y, ..shown };
         self.no_slide = self.monitors.iter().any(|o| o.rect != m && o.rect.overlaps(&hidden));
-        if std::mem::take(&mut self.refit) || m != self.monitor || scale != self.scale || area != self.area {
+        if std::mem::take(&mut self.refit) || m != self.monitor || on != self.on || scale != self.scale || area != self.area {
             if scale != self.scale {
                 self.scaled_at = Instant::now();
                 self.close_address(); // it and the menus were placed at the old scale
                 let _ = self.chrome.evaluate_script("rescaled()");
             }
             self.monitor = m;
+            self.on = on;
             self.area = area;
             self.scale = scale;
             self.relayout();
@@ -1544,8 +1586,12 @@ impl App {
             editing: self.editing || self.menu.is_some_and(|(_, _, settings)| settings),
             pinned: self.stay || self.fullscreen.is_some(),
             app_focused,
+            detached: self.session.settings.detached,
         };
-        self.reveal.tick(self.session.settings.edge, &inputs);
+        match self.moving {
+            Some(hold) => self.drag_panel(hold, pointer), // over the hot spot too, without hiding
+            None => self.reveal.tick(self.session.settings.edge, &inputs),
+        }
 
         let phase = self.reveal.phase;
         let changed = phase != self.last_phase;
@@ -1554,7 +1600,14 @@ impl App {
                 Phase::Showing { .. } if matches!(self.last_phase, Phase::Hidden) => {
                     platform::before_show(target);
                     self.fg_at_show = platform::foreground();
-                    self.window.set_visible(true);
+                    if self.session.settings.detached {
+                        platform::cloak(&self.window, true); // not one solid frame before the fade
+                        self.window.set_visible(true);
+                        self.place();
+                        platform::cloak(&self.window, false);
+                    } else {
+                        self.window.set_visible(true);
+                    }
                     self.revealed = true;
                 }
                 Phase::Hidden => {
@@ -1614,6 +1667,7 @@ impl App {
         match phase {
             // 8 ms: a step for every frame on 120 Hz screens (ProMotion, gaming monitors); 60 Hz ones just show every other.
             Phase::Showing { .. } | Phase::Hiding { .. } => Duration::from_millis(8),
+            _ if self.moving.is_some() => Duration::from_millis(8),
             _ => Duration::from_millis(30),
         }
     }
@@ -1629,6 +1683,12 @@ fn addr_message(body: &str) -> Option<(TabId, String, f64, f64)> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let a = v.get("addr")?;
     Some((a.get("tab")?.as_str()?.parse().ok()?, a.get("url")?.as_str()?.to_string(), a.get("x")?.as_f64()?, a.get("w")?.as_f64()?))
+}
+
+/// `{"move":[x,y]}` from chrome.html: the user drags the detached panel, holding it there (CSS pixels from its corner).
+fn move_message(body: &str) -> Option<(f64, f64)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    Some((v["move"][0].as_f64()?, v["move"][1].as_f64()?))
 }
 
 /// `{"menu":{"x":..,"y":..,"w":..,"h":..,"r":..,"settings":..}}` (CSS pixels) or `{"menu":null}` from chrome.html:
@@ -1707,7 +1767,7 @@ fn main() -> wry::Result<()> {
     let area = platform::work_area(monitor);
     let px = |v: f64| (v * scale).round() as i32;
     let st = &session.settings;
-    let shown = shown_rect(st.edge, area, px(st.panel_width as f64), px(st.panel_height as f64));
+    let shown = reveal::panel_rect(st, area, scale); // on the hot spot's screen; the first tick finds a detached panel's own
     let (x, y) = panel_pos(st.edge, monitor, shown, 0.0);
     let builder = WindowBuilder::new()
         .with_title("WebPad")
@@ -1770,12 +1830,14 @@ fn main() -> wry::Result<()> {
         monitor,
         monitor_id,
         monitors: all_monitors,
+        on: monitor,
         area,
         win: (shown.w, shown.h),
         scale,
         refit: true, // it may have been created on a screen with another scale
         scaled_at: Instant::now(),
         no_slide: false,
+        moving: None,
         start: Instant::now(),
         dirty_since: None,
         last_phase: Phase::Hidden,

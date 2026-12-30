@@ -37,6 +37,25 @@ pub fn hwnd(_window: &tao::window::Window) -> Option<isize> {
     None
 }
 
+/// Fades the whole window, pages included.
+pub fn set_opacity(window: &tao::window::Window, p: f32) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use tao::platform::macos::WindowExtMacOS;
+    if let Some(w) = unsafe { (window.ns_window() as *const AnyObject).as_ref() } {
+        let _: () = unsafe { msg_send![w, setAlphaValue: p as f64] };
+    }
+}
+
+/// Windows only: the opacity set while hidden holds here.
+pub fn cloak(_window: &tao::window::Window, _on: bool) {}
+
+/// Is a mouse button held?
+pub fn mouse_down() -> bool {
+    let n: usize = unsafe { objc2::msg_send![objc2::class!(NSEvent), pressedMouseButtons] };
+    n != 0
+}
+
 /// Pop-up windows a site opens (sign-ins) get the normal window level, under the always-on-top panel:
 /// lift them above it. They are the engine's own windows, told apart by a bare WKWebView as content.
 pub fn raise_popups() {

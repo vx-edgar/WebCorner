@@ -33,6 +33,44 @@ pub fn hwnd(window: &tao::window::Window) -> Option<isize> {
 
 pub fn before_show(_target: &EventLoopWindowTarget<UserEvent>) {}
 
+/// Fades the whole window, pages included. Only a window that is partly see-through is layered, so
+/// once it's fully shown nothing differs from a panel that never fades.
+pub fn set_opacity(window: &tao::window::Window, p: f32) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED};
+    let hwnd = HWND(window.hwnd() as *mut _);
+    let layered = WS_EX_LAYERED.0 as i32;
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE); // tao rewrites it when showing and hiding
+        if p < 1.0 {
+            if ex & layered == 0 {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, ex | layered);
+            }
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (p * 255.0).round() as u8, LWA_ALPHA);
+        } else if ex & layered != 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, ex & !layered);
+            let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+        }
+    }
+}
+
+/// Keep a shown window off the screen for a moment.
+pub fn cloak(window: &tao::window::Window, on: bool) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    let on = on as i32; // BOOL
+    let _ = unsafe { DwmSetWindowAttribute(HWND(window.hwnd() as *mut _), DWMWA_CLOAK, std::ptr::from_ref(&on).cast::<core::ffi::c_void>(), 4) };
+}
+
+/// Is a mouse button held? Either one, as left and right can be swapped.
+pub fn mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 }
+}
+
 /// macOS only: there a site's pop-up opens under the panel.
 pub fn raise_popups() {}
 
