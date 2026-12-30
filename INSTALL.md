@@ -34,7 +34,7 @@ WebPad needs macOS 14 (Sonoma) or newer.
 - **Stay** (pin icon) keeps the panel open. **Tuck** (arrow) slides it away now.
 - **Shield** icon: ad and tracker blocking for this pad. Turn it off if a site breaks.
 - **Bell** icon: desktop notifications from this pad.
-- **Gear**: dock on the left edge instead, choose the glass look (Mica or Acrylic on Windows, Liquid Glass or Frosted on Mac), or quit.
+- **Gear**: dock on the left edge instead, choose how see-through the panel is, or quit.
 
 Everything (pads, tabs, sign-ins) comes back when you reopen WebPad.
 

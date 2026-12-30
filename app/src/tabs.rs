@@ -409,7 +409,7 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), self.restore.remove(&sel), proxy, &s.settings.colors.page_js()) {
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), self.restore.remove(&sel), proxy, &s.settings.page_js()) {
                 Ok(v) => {
                     self.views.insert(sel, v);
                     self.seen.insert(sel, std::time::Instant::now());
@@ -451,9 +451,9 @@ impl Tabs {
     }
 }
 
-/// Pages sit in a rounded card inside the panel, like the panel's own corners.
+/// Pages sit in a rounded card inside the panel: 8 like Windows 11's own, rounder on the Mac.
 pub fn page_radius(scale: f64) -> i32 {
-    ((crate::material::RADIUS - 4.0) * scale).round() as i32
+    ((if cfg!(target_os = "macos") { 14.0 } else { 8.0 }) * scale).round() as i32
 }
 
 /// `{"zoom":1}` from zoom.js: 1 in, -1 out, 0 reset.

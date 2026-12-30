@@ -33,7 +33,6 @@ pub fn shared_view(s: &Session) -> Session {
     st.device_id.clear();
     st.device_name.clear();
     st.open_at_login = true;
-    st.material = Default::default();
     c
 }
 
@@ -43,7 +42,7 @@ pub fn fingerprint(s: &Session) -> String {
 }
 
 /// Take another computer's pads, tabs and settings, keeping this computer's own: titles, selections,
-/// download folder, sync folder, monitor, open-at-login and window material.
+/// download folder, sync folder, monitor and open-at-login.
 pub fn adopt(local: &mut Session, remote: Session) {
     let titles: HashMap<_, _> = local.pads.iter().flat_map(|p| &p.tabs).map(|t| (t.id, t.title.clone())).collect();
     let picks: HashMap<_, _> = local.pads.iter().map(|p| (p.id, p.selected_tab)).collect();
@@ -79,7 +78,6 @@ pub fn adopt(local: &mut Session, remote: Session) {
     s.settings.device_id = mine.device_id.clone();
     s.settings.device_name = mine.device_name.clone();
     s.settings.open_at_login = mine.open_at_login;
-    s.settings.material = mine.material;
     s.ensure_comms();
     *local = s;
 }
@@ -252,7 +250,7 @@ mod tests {
         s.settings.download_dir = Some("/tmp".into());
         s.settings.monitor = Some(Default::default());
         assert_eq!(fingerprint(&s), before);
-        s.settings.opacity = 80;
+        s.settings.see_through = 50;
         assert_ne!(fingerprint(&s), before);
     }
 

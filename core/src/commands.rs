@@ -1,6 +1,6 @@
 //! Commands the chrome UI posts over IPC, and the state it renders.
 use crate::download::DownloadId;
-use crate::session::{Colors, Edge, Material, MonitorId, PadId, Session, TabId, Theme};
+use crate::session::{Colors, Edge, MonitorId, PadId, Session, TabId, Theme};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -67,7 +67,6 @@ pub enum Command {
     ChooseDownloadFolder,
     SetEdge { edge: Edge },
     SetMonitor { monitor: MonitorId },
-    SetMaterial { material: Material },
     SetTheme { theme: Theme },
     SetColors { colors: Colors },
     /// Another account of the messenger at `url`, in the Comms pad.
@@ -79,8 +78,7 @@ pub enum Command {
     SetColorIcons { on: bool },
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
-    SetOpacity { percent: u8 },
-    SetGlass { level: u8 },
+    SetSeeThrough { percent: u8 },
     ChooseSyncFolder,
     StopSync,
     /// Home's "Pick up from": open what that computer has open.
@@ -145,8 +143,8 @@ pub fn parse(json: &str) -> Option<Command> {
     serde_json::from_str(json).ok()
 }
 
-/// The object `window.render(state)` receives in chrome.html. `material` is the one actually applied.
-pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
+/// The object `window.render(state)` receives in chrome.html. `glass`: the system could put glass behind it.
+pub fn ui_state_json(s: &Session, stay: bool, glass: bool) -> String {
     let pads: Vec<_> = s
         .pads
         .iter()
@@ -186,7 +184,7 @@ pub fn ui_state_json(s: &Session, stay: bool, material: Material) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "monitor_chosen": s.settings.monitor.is_some(), "material": material, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "opacity": s.settings.opacity, "glass": s.settings.glass, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "dock": s.settings.dock, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "monitor_chosen": s.settings.monitor.is_some(), "glass": glass, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "see_through": s.settings.see_through(), "see_through_max": crate::session::MAX_SEE_THROUGH, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "dock": s.settings.dock, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]
@@ -204,22 +202,22 @@ mod tests {
         assert_eq!(parse(r#"{"cmd":"set_edge","edge":"left"}"#), Some(Command::SetEdge { edge: Edge::Left }));
         assert_eq!(parse(r#"{"cmd":"set_edge","edge":"bottom_right"}"#), Some(Command::SetEdge { edge: Edge::BottomRight }));
     }
-    #[test] fn parses_set_material() {
-        use crate::session::Material;
-        assert_eq!(parse(r#"{"cmd":"set_material","material":"mica"}"#), Some(Command::SetMaterial { material: Material::Mica }));
-        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, Material::Plain)).unwrap();
-        assert_eq!(v["material"], "plain", "the UI shows the material actually applied");
+    #[test] fn parses_look() {
+        assert_eq!(parse(r#"{"cmd":"set_see_through","percent":50}"#), Some(Command::SetSeeThrough { percent: 50 }));
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, false)).unwrap();
+        assert_eq!(v["glass"], false);
         assert_eq!(v["theme"], "system");
         let c = Colors { accent: Some("#ff0000".into()), mine: Some("red');alert(1)//".into()), theirs: None }.clean();
         assert_eq!((c.accent.as_deref(), c.mine.as_deref()), (Some("#ff0000"), None), "only #rrggbb reaches page scripts");
-        assert!(c.page_js().contains("setProperty('--wp-accent','#ff0000')") && c.page_js().contains("removeProperty('--wp-out')"));
+        let js = crate::session::Settings { colors: c, ..Default::default() }.page_js();
+        assert!(js.contains("setProperty('--wp-accent','#ff0000')") && js.contains("removeProperty('--wp-out')"));
         let (pd, tb) = (uuid::Uuid::from_u128(2), uuid::Uuid::from_u128(6));
         assert_eq!(parse(&format!(r#"{{"cmd":"split_add","pad":"{pd}","tab":"{tb}"}}"#)), Some(Command::SplitAdd { pad: pd, tab: tb }));
         let mut s = Session::default();
         s.ensure_comms();
         let c = s.pads[0].id;
         s.add_account(c, "https://web.whatsapp.com/");
-        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, Material::Auto)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, true)).unwrap();
         let tabs = &v["pads"][0]["tabs"];
         assert_eq!((tabs[0]["account_no"].clone(), tabs[1]["account_no"].clone(), tabs[2]["account_no"].clone()), (1.into(), 2.into(), serde_json::Value::Null));
         assert_eq!(parse(r#"{"cmd":"set_theme","theme":"light"}"#), Some(Command::SetTheme { theme: crate::session::Theme::Light }));
@@ -231,7 +229,7 @@ mod tests {
     #[test] fn parses_open_in_browser() { assert_eq!(parse(r#"{"cmd":"open_in_browser"}"#), Some(Command::OpenInBrowser)); }
     #[test] fn parses_vertical_tabs() {
         assert_eq!(parse(r#"{"cmd":"set_vertical_tabs","on":true}"#), Some(Command::SetVerticalTabs { on: true }));
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&ui_state_json(&Session::default(), false, Material::Auto)).unwrap()["vertical_tabs"], false);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&ui_state_json(&Session::default(), false, true)).unwrap()["vertical_tabs"], false);
     }
     #[test] fn parses_pin_and_group() {
         let (p, t) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
@@ -285,7 +283,7 @@ mod tests {
     #[test] fn ui_state_has_pads_and_selection() {
         let mut s = Session::default();
         let p = s.add_pad("x.com").unwrap();
-        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, Material::Auto)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, true)).unwrap();
         assert_eq!(v["selected_pad"], p.to_string());
         assert_eq!(v["pads"][0]["favicon"], "https://x.com/favicon.ico");
         assert_eq!(v["pads"][0]["tabs"][0]["url"], "https://x.com/");
@@ -293,7 +291,7 @@ mod tests {
         let t = s.pads[0].tabs[0].id;
         s.pads[0].tabs[0].url = "https://news.example.org/a".into();
         s.pads[0].selected_tab = Some(t);
-        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, Material::Auto)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&ui_state_json(&s, false, true)).unwrap();
         assert_eq!(v["pads"][0]["favicon"], "https://news.example.org/favicon.ico", "pad icon follows its last opened tab");
         assert_eq!(v["edge"], "right");
     }

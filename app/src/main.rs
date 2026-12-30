@@ -121,7 +121,7 @@ pub struct App {
     /// The tab whose video fills the screen.
     fullscreen: Option<TabId>,
     editing: bool,
-    material: drift_core::session::Material,
+    glass: bool,
     /// Windows: the foreground window when the panel began to show; only a change from it hides the panel.
     fg_at_show: Option<isize>,
     /// Which of our windows has focus, if any.
@@ -412,7 +412,7 @@ impl App {
         });
         let js = format!(
             "render(Object.assign({}, {{version: \"{}\", devices: {}, monitors: {}, content: {{x: {}, y: {}, w: {}, h: {}}}}}))",
-            commands::ui_state_json(&self.session, self.stay, self.material),
+            commands::ui_state_json(&self.session, self.stay, self.glass),
             env!("CARGO_PKG_VERSION"),
             self.devices_json,
             serde_json::Value::from_iter(monitors),
@@ -446,6 +446,16 @@ impl App {
                 self.sync_mtime = sync_mtime(&dir);
             }
             Err(e) => eprintln!("webpad: could not write to sync folder {}: {e}", dir.display()),
+        }
+    }
+
+    /// Open Comms pages take the colors and See-through setting without a reload.
+    fn restyle_comms(&self) {
+        let js = self.session.settings.page_js();
+        for t in self.session.pads.iter().filter(|p| p.comms).flat_map(|p| &p.tabs) {
+            if let Some(v) = self.tabs.get(t.id) {
+                let _ = v.evaluate_script(&js);
+            }
         }
     }
 
@@ -492,7 +502,7 @@ impl App {
             eprintln!("webpad: could not save session: {e}");
         }
         self.dirty_since = None;
-        platform::set_opacity(&self.window, self.session.settings.opacity.clamp(30, 100) as f64 / 100.0);
+        self.restyle_comms();
         self.apply_theme();
         self.relayout();
         self.sync_tabs();
@@ -992,11 +1002,10 @@ impl App {
             }
             Command::PinTab { pad, tab, on } => s.set_tab_pinned(pad, tab, on),
             Command::SetTabGroup { pad, tab, group } => s.set_tab_group(pad, tab, group.as_deref()),
-            Command::SetOpacity { percent } => {
-                s.settings.opacity = percent.clamp(30, 100);
-                platform::set_opacity(&self.window, s.settings.opacity as f64 / 100.0);
+            Command::SetSeeThrough { percent } => {
+                s.settings.see_through = percent;
+                self.restyle_comms();
             }
-            Command::SetGlass { level } => s.settings.glass = level.min(3),
             Command::SetOpenAtLogin { on } => {
                 s.settings.open_at_login = on;
                 platform::set_open_at_login(on);
@@ -1007,18 +1016,9 @@ impl App {
             Command::SetPadsPill { on } => s.settings.pads_pill = on,
             Command::SetDock { on } => s.settings.dock = on,
             Command::SetColorIcons { on } => s.settings.color_icons = on,
-            Command::SetMaterial { material } => {
-                s.settings.material = material;
-                self.material = material::apply(&self.window, material);
-            }
             Command::SetColors { colors } => {
                 s.settings.colors = colors.clean();
-                let js = s.settings.colors.page_js();
-                for t in s.pads.iter().filter(|p| p.comms).flat_map(|p| &p.tabs) {
-                    if let Some(v) = self.tabs.get(t.id) {
-                        let _ = v.evaluate_script(&js);
-                    }
-                }
+                self.restyle_comms();
             }
             Command::SetTheme { theme } => {
                 s.settings.theme = theme;
@@ -1657,10 +1657,9 @@ fn main() -> wry::Result<()> {
         .with_inner_size(units::size(shown.w, shown.h))
         .with_position(units::pos(x, y));
     let window = platform::window_builder(builder).build(&event_loop).expect("create panel window");
-    let applied = material::apply(&window, session.settings.material);
+    let applied = material::apply(&window);
     platform::round_corners(&window, material::RADIUS);
     let app_open_at_login = session.settings.open_at_login;
-    platform::set_opacity(&window, session.settings.opacity.clamp(30, 100) as f64 / 100.0);
 
     let ipc_proxy = proxy.clone();
     let chrome = platform::scrollbars(WebViewBuilder::new())
@@ -1694,7 +1693,7 @@ fn main() -> wry::Result<()> {
         stay: false,
         fullscreen: None,
         editing: false,
-        material: applied,
+        glass: applied,
         fg_at_show: None,
         focused: None,
         monitor,

@@ -178,24 +178,6 @@ pub fn set_open_at_login(on: bool) {
     }
 }
 
-/// Whole-window opacity through a layered window; fully opaque drops the layering again.
-pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
-    use tao::platform::windows::WindowExtWindows;
-    use windows::Win32::Foundation::{COLORREF, HWND};
-    use windows::Win32::UI::WindowsAndMessaging::*;
-    let h = HWND(window.hwnd() as *mut _);
-    unsafe {
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let layered = WS_EX_LAYERED.0 as isize;
-        if alpha >= 1.0 {
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !layered);
-        } else {
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex | layered);
-            let _ = SetLayeredWindowAttributes(h, COLORREF(0), (alpha * 255.0).round() as u8, LWA_ALPHA);
-        }
-    }
-}
-
 /// WebPad's shortcuts (Ctrl/Alt+1..9, Ctrl+T, Ctrl+W), caught by WebView2 before the page sees them: works
 /// while a page is loading, in the PDF viewer and on pages that swallow keys.
 pub fn device_name() -> String {

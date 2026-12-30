@@ -27,20 +27,9 @@ impl Edge {
     }
 }
 
-/// Window backdrop. Auto = Mica on Windows, Frosted on macOS.
-/// Mica/Acrylic are Windows-only, LiquidGlass/Frosted macOS-only; the app falls back to Auto.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum Material {
-    Plain,
-    Mica,
-    Acrylic,
-    LiquidGlass,
-    Frosted,
-    #[default]
-    #[serde(other)] // unknown values from a newer build; must stay last
-    Auto,
-}
+/// The clearest the panel gets, in percent. The Mac keeps the 35% dark layer Apple asks for under clear glass;
+/// Windows' Acrylic brings a dark layer of its own.
+pub const MAX_SEE_THROUGH: u8 = if cfg!(target_os = "macos") { 65 } else { 75 };
 
 /// Light or dark for the whole app; pages see it as `prefers-color-scheme`, so sites with a dark mode show it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -69,15 +58,16 @@ impl Colors {
         Colors { accent: ok(self.accent), mine: ok(self.mine), theirs: ok(self.theirs) }
     }
 
-    /// Script that puts the colors on a Comms page (glass.js reads --wp-accent, --wp-out and --wp-in).
-    pub fn page_js(&self) -> String {
+    /// Script that puts the colors and the See-through setting on a Comms page (glass.js reads --wp-accent,
+    /// --wp-out, --wp-in and --wp-tint).
+    fn page_js(&self, tint: f64) -> String {
         let c = self.clone().clean();
         let set = |name: &str, v: &Option<String>| match v {
             Some(v) => format!("s.setProperty('{name}','{v}');"),
             None => format!("s.removeProperty('{name}');"),
         };
         format!(
-            "(function a(){{const e=document.documentElement;if(!e){{document.addEventListener('readystatechange',a,{{once:true}});return}}const s=e.style;{}{}{}}})();",
+            "(function a(){{const e=document.documentElement;if(!e){{document.addEventListener('readystatechange',a,{{once:true}});return}}const s=e.style;s.setProperty('--wp-tint','{tint:.2}');{}{}{}}})();",
             set("--wp-accent", &c.accent),
             set("--wp-out", &c.mine),
             set("--wp-in", &c.theirs)
@@ -108,10 +98,8 @@ pub struct Settings {
     pub open_at_login: bool,
     /// Where the last download was saved; the save dialog starts there.
     pub download_dir: Option<std::path::PathBuf>,
-    /// Whole-panel opacity in percent, 30..=100.
-    pub opacity: u8,
-    /// How see-through the glass is: 0 = A (most solid) .. 3 = D (clearest). Edgar picked C.
-    pub glass: u8,
+    /// How much of what's behind the panel shows, in percent; text stays solid. Edgar picked 35.
+    pub see_through: u8,
     /// Comms' tabs in a floating pill at the bottom (true) or in the bar at the top.
     pub comms_pill: bool,
     /// The same for every other pad.
@@ -120,7 +108,6 @@ pub struct Settings {
     pub dock: bool,
     /// Apps' own colors for tab, pad and dashboard icons; off = monochrome.
     pub color_icons: bool,
-    pub material: Material,
     pub theme: Theme,
     pub colors: Colors,
     /// A cloud-synced folder that carries pads, tabs and settings to the user's other computers.
@@ -130,9 +117,20 @@ pub struct Settings {
     pub device_name: String,
 }
 
+impl Settings {
+    pub fn see_through(&self) -> u8 {
+        self.see_through.min(MAX_SEE_THROUGH)
+    }
+
+    /// The script that gives a Comms page WebPad's look.
+    pub fn page_js(&self) -> String {
+        self.colors.page_js(1.0 - self.see_through() as f64 / 100.0)
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, monitor: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, opacity: 100, glass: 2, comms_pill: true, pads_pill: false, dock: true, color_icons: false, material: Material::Auto, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
+        Settings { edge: Edge::Right, monitor: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, see_through: 35, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 
@@ -1567,17 +1565,19 @@ mod tests {
     fn unknown_enum_values_from_newer_builds_fall_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.json");
-        std::fs::write(&path, r#"{"settings":{"edge":"middle","material":"holo"},"pads":[]}"#).unwrap();
+        std::fs::write(&path, r#"{"settings":{"edge":"middle","theme":"holo"},"pads":[]}"#).unwrap();
         let s = load(&path).unwrap();
         assert_eq!(s.settings.edge, Edge::Right);
-        assert_eq!(s.settings.material, Material::Auto);
+        assert_eq!(s.settings.theme, Theme::System);
     }
 
     #[test]
-    fn material_defaults_to_auto_and_round_trips() {
-        assert_eq!(Settings::default().material, Material::Auto);
-        let m: Material = serde_json::from_str("\"liquid_glass\"").unwrap();
-        assert_eq!(m, Material::LiquidGlass);
+    fn see_through_replaces_the_old_glass_settings() {
+        let old: Settings = serde_json::from_str(r#"{"opacity":60,"glass":3,"material":"mica"}"#).unwrap();
+        assert_eq!(old.see_through(), 35);
+        let s = Settings { see_through: 100, ..Default::default() };
+        assert_eq!(s.see_through(), MAX_SEE_THROUGH);
+        assert!(s.page_js().contains(&format!("'--wp-tint','{:.2}'", 1.0 - MAX_SEE_THROUGH as f64 / 100.0)));
     }
 
     #[test]

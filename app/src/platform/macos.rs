@@ -232,15 +232,6 @@ pub fn set_open_at_login(on: bool) {
 /// macOS lays pages out in points, whatever the screen's scale.
 pub fn fix_scale(_view: &wry::WebView, _scale: f64) {}
 
-/// Whole-window opacity.
-pub fn set_opacity(window: &tao::window::Window, alpha: f64) {
-    use tao::platform::macos::WindowExtMacOS;
-    let ns = window.ns_window() as *const objc2_app_kit::NSWindow;
-    if let Some(ns) = unsafe { ns.as_ref() } {
-        ns.setAlphaValue(alpha);
-    }
-}
-
 /// macOS gets the number-key shortcuts from keys.js in each page.
 pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
 

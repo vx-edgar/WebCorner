@@ -38,13 +38,13 @@
   ].find(([re]) => re.test(host));
   const skinVars = skin ? Object.entries(skin[1]).map(([k, v]) => `${k}: ${v} !important;`).join(" ") : "";
   const css = `
-    :root { --webpad-glass: rgba(255, 255, 255, 0.1); --wp-in: #ffffff; --wp-out: #d7f0eb; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #2f8f80; --wp-solid: #eef0f3;
+    :root { --webpad-glass: rgba(255, 255, 255, 0.1); --wp-in: #ffffff; --wp-out: #dcdcdc; --wp-text: #1d1f23; --wp-dim: #6b707a; --wp-accent: #1f1f1f; --wp-solid: #f3f3f3;
       --wp-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(18, 19, 23, 0.08); --wp-in: #2a2d33; --wp-out: #1f5f56; --wp-text: #e9eaee; --wp-dim: #9aa0aa; --wp-accent: #6fb3a8; --wp-solid: ${/Windows/.test(navigator.userAgent) ? "#202020" : "#1b1c20"}; } }
+    @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(0, 0, 0, 0.08); --wp-in: #1f1f1f; --wp-out: #48484a; --wp-text: #f0f0f0; --wp-dim: #a6a6a6; --wp-accent: #f2f2f2; --wp-solid: #141414; } }
     body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
     ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
-    ${/Windows/.test(navigator.userAgent) ? "@media (prefers-color-scheme: dark) { html { background: rgba(20, 20, 20, .7) !important; } } /* chrome.html's --gk at the usual Glass */" : ""}
+    ${/Windows/.test(navigator.userAgent) ? "html { background: rgba(246, 246, 246, var(--wp-tint, .65)) !important; } @media (prefers-color-scheme: dark) { html { background: rgba(0, 0, 0, var(--wp-tint, .65)) !important; } } /* the panel's own layer (chrome.html --t) isn't behind pages there */" : ""}
     ${app ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
   // Names this page defines but the lists above miss (apps rename their variables): background-like
   // ones turn to glass, bubble-like ones take the WebPad bubble colors. Looked up again as the app loads.
