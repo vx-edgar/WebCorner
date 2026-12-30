@@ -329,6 +329,24 @@ pub fn full_frame_rate(view: &wry::WebView) {
     }
 }
 
+/// The memory (MB) of the page's own process, as Activity Monitor counts it.
+/// shortcut: WebKit's private process id property; if Apple removes it pages just have no memory limit.
+pub fn page_memory(view: &wry::WebView) -> Option<u64> {
+    use objc2::runtime::Bool;
+    use objc2::{msg_send, sel};
+    let wv = view.webview();
+    unsafe {
+        let ok: Bool = msg_send![&*wv, respondsToSelector: sel!(_webProcessIdentifier)];
+        if !ok.as_bool() {
+            return None;
+        }
+        let pid: i32 = msg_send![&*wv, _webProcessIdentifier];
+        let mut info: libc::rusage_info_v4 = std::mem::zeroed();
+        let got = pid > 0 && libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, (&raw mut info).cast()) == 0;
+        got.then_some(info.ri_phys_footprint >> 20)
+    }
+}
+
 /// Clip the whole panel, pages included, to rounded corners.
 pub fn round_corners(window: &tao::window::Window, radius: f64) {
     use objc2::msg_send;

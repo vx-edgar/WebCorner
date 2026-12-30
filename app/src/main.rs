@@ -683,9 +683,10 @@ impl App {
             let ask = |v: &wry::WebView| {
                 let a = Arc::new(AtomicU8::new(0));
                 let o = a.clone();
-                // 3: answered, and sound or video is playing.
+                // 3: answered, and something is playing: with sound, or a call. Feeds play muted videos on
+                // their own, which kept their pages loaded for good.
                 // 3 also when text typed into the page is still waiting to be sent, so it isn't let go.
-                let js = format!("[...document.querySelectorAll('video,audio')].some(m => !m.paused) || {TYPED_JS} ? 3 : 1");
+                let js = format!("[...document.querySelectorAll('video,audio')].some(m => !m.paused && (!m.muted || m.srcObject)) || {TYPED_JS} ? 3 : 1");
                 let _ = v.evaluate_script_with_callback(&js, move |r| o.store(match r.trim() { "1" => 1, "3" => 3, _ => 2 }, Ordering::Relaxed));
                 a
             };
@@ -701,7 +702,7 @@ impl App {
             let dead_tabs: Vec<TabId> = tabs.iter().filter(|(_, a)| dead(a)).map(|(t, _)| *t).collect();
             let chrome_dead = dead(&chrome);
             let playing: Vec<TabId> = tabs.iter().filter(|(_, a)| a.load(Ordering::Relaxed) == 3).map(|(t, _)| *t).collect();
-            if self.tabs.tidy(&self.session, &playing) {
+            if self.tabs.tidy(&self.session, &playing, !matches!(self.reveal.phase, Phase::Hidden)) {
                 self.sync_tabs();
             }
             if (chrome_dead || !dead_tabs.is_empty()) && self.last_revive.elapsed() >= Duration::from_secs(30) {

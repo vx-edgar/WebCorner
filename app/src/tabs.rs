@@ -20,6 +20,10 @@ pub struct Tabs {
     seen: HashMap<TabId, std::time::Instant>,
     /// Comms views still loading at full speed while hidden, by when they were built.
     waking: HashMap<TabId, std::time::Instant>,
+    /// When each view was built, and its page's memory (MB) once loaded: what a reload brings it back to.
+    loads: HashMap<TabId, (std::time::Instant, Option<u64>)>,
+    /// Since when the panel has been tucked away.
+    tucked: Option<std::time::Instant>,
     /// Tabs whose next view is a page brought back (saved at the last quit, or let go): it starts paused.
     restore: std::collections::HashSet<TabId>,
     started: bool,
@@ -29,6 +33,31 @@ pub struct Tabs {
 const IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 /// A Comms page this old has loaded: hidden, it may be slowed again like any hidden page.
 const LOADED: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+
+/// All pages together may hold this much memory (MB) before grown ones out of sight are loaded afresh.
+const BUDGET: u64 = 1024;
+/// The chat apps alone can pass BUDGET, so a page is loaded afresh at most this often.
+const AGAIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// One page's memory for `overgrown`, in MB.
+struct Weight {
+    tab: TabId,
+    now: u64,
+    /// Just after it loaded.
+    fresh: Option<u64>,
+    /// Out of sight long enough, and nothing in it would be lost by a reload.
+    free: bool,
+}
+
+/// Over BUDGET, the free page that a reload shrinks most. Only one grown by half and 200 MB counts, so
+/// pages that are simply big aren't reloaded over and over for nothing.
+fn overgrown(pages: &[Weight]) -> Option<TabId> {
+    if pages.iter().map(|p| p.now).sum::<u64>() <= BUDGET {
+        return None;
+    }
+    let grown = |p: &Weight| p.fresh.map_or(0, |f| p.now.saturating_sub(f));
+    pages.iter().filter(|p| p.free && grown(p) >= 200 && grown(p) * 2 >= p.fresh.unwrap_or(0)).max_by_key(|p| grown(p)).map(|p| p.tab)
+}
 
 /// Per-pad storage. macOS: a WKWebsiteDataStore per pad id. Windows: a WebView2 user-data folder per pad.
 pub struct PadContexts {
@@ -258,7 +287,7 @@ impl Tabs {
     }
 
     pub fn new() -> Self {
-        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![], seen: HashMap::new(), waking: HashMap::new(), restore: Default::default(), started: false }
+        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![], seen: HashMap::new(), waking: HashMap::new(), loads: HashMap::new(), tucked: None, restore: Default::default(), started: false }
     }
 
     #[cfg(windows)]
@@ -276,6 +305,7 @@ impl Tabs {
             self.views.remove(t);
             self.rects.remove(t);
             self.waking.remove(t);
+            self.loads.remove(t);
             self.restore.insert(*t);
         }
     }
@@ -289,8 +319,9 @@ impl Tabs {
 
     /// Runs every few seconds: hidden Comms pages that have loaded go back to normal background speed,
     /// and pages of other pads unseen for IDLE are let go, unless they play sound or video (`playing`).
-    /// True when a view was let go.
-    pub fn tidy(&mut self, s: &Session, playing: &[TabId]) -> bool {
+    /// Over BUDGET, the most overgrown page out of sight goes too, one per run; a Comms page then loads
+    /// again right away. True when a view was let go.
+    pub fn tidy(&mut self, s: &Session, playing: &[TabId], panel_out: bool) -> bool {
         let now = std::time::Instant::now();
         let shown = s.pads.iter().find(|p| Some(p.id) == s.selected_pad && !s.home).map(|p| p.panes()).unwrap_or_default();
         for t in shown.iter().chain(playing) {
@@ -309,7 +340,26 @@ impl Tabs {
         let keep: Vec<TabId> = s.pads.iter().filter(|p| p.comms || p.id == PDF_PAD).flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
         let idle: Vec<TabId> = self.views.keys().filter(|t| !keep.contains(t) && self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE)).copied().collect();
         self.forget(&idle);
-        !idle.is_empty()
+
+        self.tucked = if panel_out { None } else { self.tucked.or(Some(now)) };
+        let tucked = self.tucked.is_some_and(|t| now.duration_since(t) >= IDLE);
+        let mut pages = vec![];
+        for (t, v) in &self.views {
+            let (Some(mb), Some((built, fresh))) = (crate::platform::page_memory(v), self.loads.get_mut(t)) else { continue };
+            if fresh.is_none() && now.duration_since(*built) >= LOADED {
+                *fresh = Some(mb);
+            }
+            let unseen = if shown.contains(t) { tucked } else { self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE) };
+            let pdf = s.pads.iter().any(|p| p.id == PDF_PAD && p.tabs.iter().any(|x| x.id == *t));
+            pages.push(Weight { tab: *t, now: mb, fresh: *fresh, free: unseen && now.duration_since(*built) >= AGAIN && !pdf && !playing.contains(t) });
+        }
+        let over = overgrown(&pages);
+        if let Some(t) = over {
+            let mb = pages.iter().find(|p| p.tab == t).map_or(0, |p| p.now);
+            eprintln!("webpad: pages hold {} MB; one of {mb} MB is loaded afresh", pages.iter().map(|p| p.now).sum::<u64>());
+            self.forget(&[t]);
+        }
+        !idle.is_empty() || over.is_some()
     }
 
     pub fn get(&self, tab: TabId) -> Option<&WebView> {
@@ -363,6 +413,7 @@ impl Tabs {
                 Ok(v) => {
                     self.views.insert(sel, v);
                     self.seen.insert(sel, std::time::Instant::now());
+                    self.loads.insert(sel, (std::time::Instant::now(), None));
                     if pad.comms {
                         self.waking.insert(sel, std::time::Instant::now());
                     }
@@ -695,6 +746,18 @@ fn build_view(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn overgrown_picks_what_a_reload_shrinks() {
+        let id = uuid::Uuid::from_u128;
+        let w = |n, now, fresh, free| super::Weight { tab: id(n), now, fresh, free };
+        let pick = |p: &[super::Weight]| super::overgrown(p);
+        assert_eq!(pick(&[w(1, 700, Some(300), true), w(2, 300, Some(300), true)]), None, "under the budget");
+        assert_eq!(pick(&[w(1, 1500, Some(300), true), w(2, 1900, Some(500), true)]), Some(id(2)));
+        assert_eq!(pick(&[w(1, 1500, Some(300), true), w(2, 1900, Some(500), false)]), Some(id(1)), "in use, playing or typed in");
+        assert_eq!(pick(&[w(1, 1600, Some(1500), true), w(2, 1500, Some(1400), true)]), None, "big, but not grown");
+        assert_eq!(pick(&[w(1, 5000, None, true)]), None, "still loading");
+    }
+
     #[test]
     fn page_url_only_from_facebook() {
         assert_eq!(super::page_url_message(r#"{"pageUrl":"https://www.facebook.com/messages/t/1"}"#).as_deref(), Some("https://www.facebook.com/messages/t/1"));

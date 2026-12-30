@@ -141,6 +141,11 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     drift_core::layout::Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
 }
 
+/// shortcut: not measured, so Windows pages have no memory limit; add it if WebPad grows there too.
+pub fn page_memory(_view: &wry::WebView) -> Option<u64> {
+    None
+}
+
 /// WebPad's own pages at exactly the screen's scale, which the window's layout is computed with. Left to itself,
 /// WebView2 multiplies in Windows' "Text size" too, so the bars would outgrow their room. Sites keep following it.
 pub fn fix_scale(view: &wry::WebView, scale: f64) {

@@ -32,6 +32,9 @@ pub fn set_opacity(_window: &tao::window::Window, _alpha: f64) {}
 pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
 pub fn full_frame_rate(_view: &wry::WebView) {}
 pub fn keep_awake(_view: &wry::WebView, _awake: bool) {}
+pub fn page_memory(_view: &wry::WebView) -> Option<u64> {
+    None
+}
 
 pub fn fix_scale(_view: &wry::WebView, _scale: f64) {}
 pub fn edit_menu() {}

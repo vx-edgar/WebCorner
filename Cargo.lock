@@ -936,6 +936,7 @@ dependencies = [
  "gdkx11",
  "gtk",
  "include_dir",
+ "libc",
  "librqbit",
  "librqbit-core",
  "librqbit-sha1-wrapper",
