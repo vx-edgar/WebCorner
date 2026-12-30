@@ -9,9 +9,10 @@ use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
 use windows::core::{Interface, PWSTR, w};
 use wry::WebViewExtWindows;
 
-/// wry's defaults plus blocking third-party cookies.
+/// wry's defaults plus blocking third-party cookies, and without Edge's extras and the empty page process the
+/// engine keeps ready: each pad's engine had its own. One --disable-features only: a second replaces the first.
 pub const BROWSER_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --test-third-party-cookie-phaseout";
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,msEdgeTranslate,Translate,msShoppingTrigger,msEdgeCollections,msEdgeSidebarV2,msEdgeDiscover,OptimizationHints,MediaRouter --test-third-party-cookie-phaseout";
 
 pub fn configure_event_loop(_el: &mut EventLoop<UserEvent>) {}
 
@@ -179,9 +180,112 @@ pub fn work_area(m: drift_core::layout::Rect) -> drift_core::layout::Rect {
     drift_core::layout::Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
 }
 
-/// shortcut: not measured, so Windows pages have no memory limit; add it if WebPad grows there too.
-pub fn page_memory(_view: &wry::WebView) -> Option<u64> {
-    None
+/// Out of sight, a page is asked to use little memory. It keeps running, so messages still arrive.
+/// Not TrySuspend: that stops the page's scripts, and with them its notifications and unfinished answers.
+pub fn rest(view: &wry::WebView, on: bool) {
+    use wry::MemoryUsageLevel::{Low, Normal};
+    if let Err(e) = view.set_memory_usage_level(if on { Low } else { Normal }) {
+        eprintln!("webpad: memory level not set: {e}");
+    }
+}
+
+pub fn memory_left() -> super::MemoryLeft {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() {
+        return super::MemoryLeft::Fine;
+    }
+    super::MemoryLeft::of(m.ullAvailPhys.min(m.ullAvailPageFile), m.ullTotalPhys)
+}
+
+thread_local! {
+    /// Each page's last known memory (MB), by its engine's process and its main frame there.
+    static PAGE_MB: std::cell::RefCell<std::collections::HashMap<(u32, u32), u64>> = Default::default();
+}
+
+/// The memory (MB) only this page's processes hold. The engine answers later, so this is what it said the
+/// last time (a few seconds ago); none yet the first time.
+pub fn page_memory(view: &wry::WebView) -> Option<u64> {
+    let (mut engine, mut page) = (0, 0);
+    unsafe {
+        let wv = view.webview();
+        wv.BrowserProcessId(&mut engine).ok()?;
+        wv.cast::<ICoreWebView2_20>().ok()?.FrameId(&mut page).ok()?;
+        let env = view.environment().cast::<ICoreWebView2Environment13>().ok()?;
+        env.GetProcessExtendedInfos(&webview2_com::GetProcessExtendedInfosCompletedHandler::create(Box::new(move |r, all| {
+            let mb = r.ok().and(all).and_then(|all| page_mb(&all, page));
+            PAGE_MB.with(|m| match mb {
+                Some(mb) => m.borrow_mut().insert((engine, page), mb),
+                None => m.borrow_mut().remove(&(engine, page)),
+            });
+            Ok(())
+        })))
+        .ok()?;
+    }
+    PAGE_MB.with(|m| m.borrow().get(&(engine, page)).copied())
+}
+
+/// The page processes that draw `page` or its frames. One shared with other pages counts for its share.
+fn page_mb(all: &ICoreWebView2ProcessExtendedInfoCollection, page: u32) -> Option<u64> {
+    let mut total = None;
+    unsafe {
+        let mut count = 0;
+        all.Count(&mut count).ok()?;
+        for i in 0..count {
+            let Ok(p) = all.GetValueAtIndex(i) else { continue };
+            let Ok(info) = p.ProcessInfo() else { continue };
+            let (mut kind, mut pid) = (COREWEBVIEW2_PROCESS_KIND::default(), 0);
+            if info.Kind(&mut kind).is_err() || kind != COREWEBVIEW2_PROCESS_KIND_RENDERER || info.ProcessId(&mut pid).is_err() {
+                continue;
+            }
+            let pages = pages_of(&p);
+            if pages.contains(&page) {
+                *total.get_or_insert(0) += private_mb(pid as u32).unwrap_or(0) / pages.len() as u64;
+            }
+        }
+    }
+    total
+}
+
+/// The main frames of the pages a process draws.
+fn pages_of(p: &ICoreWebView2ProcessExtendedInfo) -> std::collections::HashSet<u32> {
+    let mut found = std::collections::HashSet::new();
+    unsafe {
+        // The iterator doesn't keep the list alive: dropping `list` early crashes (Gunwale saw it with WebView2 158).
+        let Ok(list) = p.AssociatedFrameInfos() else { return found };
+        let Ok(frames) = list.GetIterator() else { return found };
+        let mut more = windows::core::BOOL(0);
+        while frames.HasCurrent(&mut more).is_ok() && more.as_bool() {
+            if let Some(mut f) = frames.GetCurrent().ok().and_then(|f| f.cast::<ICoreWebView2FrameInfo2>().ok()) {
+                while let Some(up) = f.ParentFrameInfo().ok().and_then(|u| u.cast().ok()) {
+                    f = up;
+                }
+                let mut id = 0;
+                if f.FrameId(&mut id).is_ok() {
+                    found.insert(id);
+                }
+            }
+            if frames.MoveNext(&mut more).is_err() {
+                break;
+            }
+        }
+        drop((frames, list));
+    }
+    found
+}
+
+/// What a process alone holds (its private bytes), in MB.
+fn private_mb(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let got = K32GetProcessMemoryInfo(h, (&raw mut c).cast(), std::mem::size_of_val(&c) as u32);
+        let _ = CloseHandle(h);
+        got.as_bool().then_some(c.PrivateUsage as u64 >> 20)
+    }
 }
 
 /// WebPad's own pages at exactly the screen's scale, which the window's layout is computed with. Left to itself,

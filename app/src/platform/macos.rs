@@ -337,6 +337,20 @@ pub fn full_frame_rate(view: &wry::WebView) {
     }
 }
 
+/// WebKit rests hidden pages by itself.
+pub fn rest(_view: &wry::WebView, _on: bool) {}
+
+/// macOS's own word for it (what Activity Monitor's memory pressure graph shows).
+pub fn memory_left() -> super::MemoryLeft {
+    let (mut level, mut size) = (0i32, std::mem::size_of::<i32>());
+    unsafe { libc::sysctlbyname(c"kern.memorystatus_vm_pressure_level".as_ptr(), (&raw mut level).cast(), &raw mut size, std::ptr::null_mut(), 0) };
+    match level {
+        2 => super::MemoryLeft::Low,
+        4 => super::MemoryLeft::VeryLow,
+        _ => super::MemoryLeft::Fine,
+    }
+}
+
 /// The memory (MB) of the page's own process, as Activity Monitor counts it.
 /// shortcut: WebKit's private process id property; if Apple removes it pages just have no memory limit.
 pub fn page_memory(view: &wry::WebView) -> Option<u64> {

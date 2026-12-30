@@ -1,4 +1,5 @@
 //! Content web views: one per open tab, each pad with its own cookie/storage store.
+use crate::platform::MemoryLeft;
 use crate::UserEvent;
 use drift_core::commands::{self, Command};
 use drift_core::layout::Rect;
@@ -26,11 +27,17 @@ pub struct Tabs {
     tucked: Option<std::time::Instant>,
     /// Tabs whose next view is a page brought back (saved at the last quit, or let go): it starts paused.
     restore: std::collections::HashSet<TabId>,
+    /// Brought back and still loading: they return to where the user was in them.
+    back: std::collections::HashSet<TabId>,
+    /// Views told to use little memory while nobody sees them.
+    resting: std::collections::HashSet<TabId>,
     started: bool,
 }
 
 /// Unseen this long, a page outside Comms is let go (it reloads when opened).
 const IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// The panel tucked away this long, the page left in it rests too.
+const REST: std::time::Duration = std::time::Duration::from_secs(60);
 /// A Comms page this old has loaded: hidden, it may be slowed again like any hidden page.
 const LOADED: std::time::Duration = std::time::Duration::from_secs(2 * 60);
 
@@ -38,6 +45,15 @@ const LOADED: std::time::Duration = std::time::Duration::from_secs(2 * 60);
 const BUDGET: u64 = 1024;
 /// The chat apps alone can pass BUDGET, so a page is loaded afresh at most this often.
 const AGAIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// How long a page may stay unseen: less while the computer runs short of memory (limits from Gunwale, MIT).
+fn idle_after(left: MemoryLeft) -> std::time::Duration {
+    match left {
+        MemoryLeft::Fine => IDLE,
+        MemoryLeft::Low => std::time::Duration::from_secs(2 * 60),
+        MemoryLeft::VeryLow => std::time::Duration::from_secs(20),
+    }
+}
 
 /// One page's memory for `overgrown`, in MB.
 struct Weight {
@@ -294,7 +310,7 @@ impl Tabs {
     }
 
     pub fn new() -> Self {
-        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![], seen: HashMap::new(), waking: HashMap::new(), loads: HashMap::new(), tucked: None, restore: Default::default(), started: false }
+        Tabs { views: HashMap::new(), rects: HashMap::new(), panes: vec![], seen: HashMap::new(), waking: HashMap::new(), loads: HashMap::new(), tucked: None, restore: Default::default(), back: Default::default(), resting: Default::default(), started: false }
     }
 
     #[cfg(windows)]
@@ -313,6 +329,7 @@ impl Tabs {
             self.rects.remove(t);
             self.waking.remove(t);
             self.loads.remove(t);
+            self.resting.remove(t);
             self.restore.insert(*t);
         }
     }
@@ -324,8 +341,23 @@ impl Tabs {
         }
     }
 
+    /// True once for a page that was let go and has now loaded again.
+    pub fn came_back(&mut self, tab: TabId) -> bool {
+        self.back.remove(&tab)
+    }
+
+    /// The panel comes out: the pages in it get their memory back.
+    pub fn wake(&mut self, s: &Session) {
+        for t in s.pads.iter().find(|p| Some(p.id) == s.selected_pad && !s.home).map(|p| p.panes()).unwrap_or_default() {
+            if let (true, Some(v)) = (self.resting.remove(&t), self.views.get(&t)) {
+                crate::platform::rest(v, false);
+            }
+        }
+    }
+
     /// Runs every few seconds: hidden Comms pages that have loaded go back to normal background speed,
-    /// and pages of other pads unseen for IDLE are let go, unless they play sound or video (`playing`).
+    /// and pages of other pads unseen for `idle_after` are let go, unless they play sound or video (`playing`).
+    /// The rest of the pages out of sight are told to use little memory; they keep running.
     /// Over BUDGET, the most overgrown page out of sight goes too, one per run; a Comms page then loads
     /// again right away. True when a view was let go.
     pub fn tidy(&mut self, s: &Session, playing: &[TabId], panel_out: bool) -> bool {
@@ -343,20 +375,29 @@ impl Tabs {
             }
             !done
         });
+        let idle_after = idle_after(crate::platform::memory_left());
         // A PDF may hold notes and highlights not saved yet.
         let keep: Vec<TabId> = s.pads.iter().filter(|p| p.comms || p.id == PDF_PAD).flat_map(|p| p.tabs.iter().map(|t| t.id)).collect();
-        let idle: Vec<TabId> = self.views.keys().filter(|t| !keep.contains(t) && self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE)).copied().collect();
+        let idle: Vec<TabId> = self.views.keys().filter(|t| !keep.contains(t) && self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= idle_after)).copied().collect();
         self.forget(&idle);
 
         self.tucked = if panel_out { None } else { self.tucked.or(Some(now)) };
-        let tucked = self.tucked.is_some_and(|t| now.duration_since(t) >= IDLE);
+        let tucked = self.tucked.is_some_and(|t| now.duration_since(t) >= idle_after);
+        let put_away = self.tucked.is_some_and(|t| now.duration_since(t) >= REST);
+        for (t, v) in &self.views {
+            let rest = (put_away || !shown.contains(t)) && !self.waking.contains_key(t) && !playing.contains(t);
+            if rest != self.resting.contains(t) {
+                crate::platform::rest(v, rest);
+                if rest { self.resting.insert(*t); } else { self.resting.remove(t); }
+            }
+        }
         let mut pages = vec![];
         for (t, v) in &self.views {
             let (Some(mb), Some((built, fresh))) = (crate::platform::page_memory(v), self.loads.get_mut(t)) else { continue };
             if fresh.is_none() && now.duration_since(*built) >= LOADED {
                 *fresh = Some(mb);
             }
-            let unseen = if shown.contains(t) { tucked } else { self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= IDLE) };
+            let unseen = if shown.contains(t) { tucked } else { self.seen.get(t).is_none_or(|at| now.duration_since(*at) >= idle_after) };
             let pdf = s.pads.iter().any(|p| p.id == PDF_PAD && p.tabs.iter().any(|x| x.id == *t));
             pages.push(Weight { tab: *t, now: mb, fresh: *fresh, free: unseen && now.duration_since(*built) >= AGAIN && !pdf && !playing.contains(t) });
         }
@@ -416,9 +457,14 @@ impl Tabs {
             }
             let Some(tab) = pad.tabs.iter().find(|t| t.id == sel) else { continue };
             let at = shown.get(&sel).copied();
-            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), self.restore.remove(&sel), proxy, &s.settings.page_js()) {
+            let back = self.restore.remove(&sel);
+            match build_view(window, ctx.builder(tab.account.unwrap_or(pad.id), s.settings.theme), pad, tab.id, &tab.url, at.unwrap_or(content), at.is_some(), back, proxy, &s.settings.page_js()) {
                 Ok(v) => {
                     self.views.insert(sel, v);
+                    self.resting.remove(&sel);
+                    if back {
+                        self.back.insert(sel);
+                    }
                     self.seen.insert(sel, std::time::Instant::now());
                     self.loads.insert(sel, (std::time::Instant::now(), None));
                     if pad.comms {
@@ -434,6 +480,9 @@ impl Tabs {
         for (id, v) in &self.views {
             let at = shown.get(id);
             if let Some(r) = at {
+                if self.resting.remove(id) {
+                    crate::platform::rest(v, false);
+                }
                 self.rects.insert(*id, *r);
                 let _ = v.set_bounds(crate::units::bounds(*r));
                 crate::platform::round_view(v, r.w, r.h, radius);
@@ -775,6 +824,19 @@ mod tests {
         assert_eq!(pick(&[w(1, 1500, Some(300), true), w(2, 1900, Some(500), false)]), Some(id(1)), "in use, playing or typed in");
         assert_eq!(pick(&[w(1, 1600, Some(1500), true), w(2, 1500, Some(1400), true)]), None, "big, but not grown");
         assert_eq!(pick(&[w(1, 5000, None, true)]), None, "still loading");
+    }
+
+    #[test]
+    fn pages_go_sooner_when_memory_is_short() {
+        use crate::platform::MemoryLeft::{self, *};
+        const GB: u64 = 1 << 30;
+        // A tenth and a twentieth of what the computer has, counted up to 16 GB.
+        assert_eq!(MemoryLeft::of(8 * GB, 16 * GB), Fine);
+        assert_eq!(MemoryLeft::of(3 * GB / 2, 16 * GB), Low);
+        assert_eq!(MemoryLeft::of(GB / 2, 16 * GB), VeryLow);
+        assert_eq!(MemoryLeft::of(2 * GB, 128 * GB), Fine);
+        assert_eq!(MemoryLeft::of(0, 0), Fine, "the system didn't say");
+        assert_eq!([Fine, Low, VeryLow].map(|m| super::idle_after(m).as_secs()), [600, 120, 20]);
     }
 
     #[test]

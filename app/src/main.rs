@@ -1389,6 +1389,12 @@ impl App {
             }
             UserEvent::PageLoaded(tab) => {
                 self.go_to_place(tab);
+                // Let go while out of sight: back to where the user was in it, unless another computer's place wins.
+                if self.tabs.came_back(tab) && self.picked.as_ref().is_none_or(|(t, _)| *t != tab) {
+                    if let (Some(p), Some(v)) = (self.places.get(&tab).filter(|p| p.y > 0.0 || p.t > 0.0), self.tabs.get(tab)) {
+                        let _ = v.evaluate_script(&format!("window.__wpPlace && window.__wpPlace({})", serde_json::to_string(p).unwrap_or_default()));
+                    }
+                }
                 // Only the page on screen, so pages restored in the background don't pull the user away.
                 if self.session.home || self.session.active_tab().is_none_or(|(p, t)| t != tab || p == session::PDF_PAD) {
                     return;
@@ -1608,6 +1614,7 @@ impl App {
                     } else {
                         self.window.set_visible(true);
                     }
+                    self.tabs.wake(&self.session);
                     self.revealed = true;
                 }
                 Phase::Hidden => {

@@ -58,6 +58,10 @@ pub fn set_open_at_login(_on: bool) {}
 pub fn attach_keys(_view: &wry::WebView, _proxy: &EventLoopProxy<UserEvent>) {}
 pub fn full_frame_rate(_view: &wry::WebView) {}
 pub fn keep_awake(_view: &wry::WebView, _awake: bool) {}
+pub fn rest(_view: &wry::WebView, _on: bool) {}
+pub fn memory_left() -> super::MemoryLeft {
+    super::MemoryLeft::Fine
+}
 pub fn page_memory(_view: &wry::WebView) -> Option<u64> {
     None
 }
