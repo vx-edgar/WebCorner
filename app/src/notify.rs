@@ -9,6 +9,28 @@ fn clip(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
+/// macOS keeps notifications until they're cleared, and each has a thread waiting for its click. Past
+/// this many, the oldest leaves the notification center, which ends its wait.
+#[cfg(target_os = "macos")]
+const MOST_WAITING: usize = 50;
+
+#[cfg(target_os = "macos")]
+fn drop_oldest() {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    unsafe {
+        let center: Option<Retained<AnyObject>> = msg_send![class!(NSUserNotificationCenter), defaultUserNotificationCenter];
+        let Some(center) = center else { return };
+        let shown: Retained<objc2_foundation::NSArray<AnyObject>> = msg_send![&*center, deliveredNotifications];
+        let at = |n: &AnyObject| -> f64 {
+            let d: Option<Retained<AnyObject>> = msg_send![n, actualDeliveryDate];
+            d.map_or(f64::MAX, |d| msg_send![&*d, timeIntervalSince1970])
+        };
+        if let Some(old) = shown.iter().min_by(|a, b| at(a).total_cmp(&at(b))) {
+            let _: () = msg_send![&*center, removeDeliveredNotification: &*old];
+        }
+    }
+}
+
 /// Shows the notification on a worker thread (the backends block while waiting for a click).
 pub fn show(tab: TabId, id: u64, pad_name: &str, title: &str, body: &str, proxy: EventLoopProxy<UserEvent>) {
     let summary = if title.is_empty() { pad_name.to_string() } else { clip(title, 120) };
@@ -29,8 +51,14 @@ pub fn show(tab: TabId, id: u64, pad_name: &str, title: &str, body: &str, proxy:
 #[cfg(target_os = "macos")]
 fn platform_show(summary: &str, body: &str, on_click: impl Fn(Option<String>)) -> Result<(), String> {
     use mac_notification_sys::{MainButton, Notification, NotificationResponse};
-    let r = Notification::new().title(summary).message(body).main_button(MainButton::Response("Reply")).wait_for_click(true).send().map_err(|e| e.to_string())?;
-    match r {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static WAITING: AtomicUsize = AtomicUsize::new(0);
+    if WAITING.fetch_add(1, Ordering::Relaxed) >= MOST_WAITING {
+        drop_oldest();
+    }
+    let r = Notification::new().title(summary).message(body).main_button(MainButton::Response("Reply")).wait_for_click(true).send();
+    WAITING.fetch_sub(1, Ordering::Relaxed);
+    match r.map_err(|e| e.to_string())? {
         NotificationResponse::Reply(text) => on_click(Some(text)),
         NotificationResponse::Click | NotificationResponse::ActionButton(_) => on_click(None),
         _ => {}

@@ -50,6 +50,10 @@ pub fn install(dir: PathBuf, url: String, proxy: EventLoopProxy<UserEvent>) {
     });
 }
 
+/// Shell: wait for WebPad (process $1) to end, by force after 5 s.
+#[cfg(not(windows))]
+const WAIT: &str = "i=0; while kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 25 ] && kill -9 \"$1\"; sleep 0.2; done; ";
+
 /// Start WebPad again once this one has quit (tray menu's Restart). The helper waits for this
 /// process to end, ends it by force after 5 s if it hangs, and only then starts the new one, so two
 /// WebPads never share the same page data (a second one gets blank pages).
@@ -73,7 +77,7 @@ pub fn relaunch() -> Result<(), String> {
         // macOS: reopen the .app (so it starts as an app, not a bare binary); elsewhere the binary itself.
         let app = exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app"));
         let start = if app.is_some() { "open \"$2\"" } else { "\"$2\" &" };
-        let script = format!("i=0; while kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 25 ] && kill -9 \"$1\"; sleep 0.2; done; {start}");
+        let script = format!("{WAIT}{start}");
         let target = app.map(|a| a.to_path_buf()).unwrap_or_else(|| exe.clone());
         std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(pid.to_string()).arg(target).spawn()
     };
@@ -99,10 +103,11 @@ fn hand_over(dmg: &Path) -> Result<(), String> {
     // .../WebPad.app/Contents/MacOS/webpad
     let app = exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app")).ok_or("WebPad isn't running from WebPad.app")?;
     // Copy the new app next to the old one first, so a failed copy leaves the old app in place.
-    let script = r#"sleep 2; m=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$m" "$1" || exit 1
-rm -rf "$2.new"; if ditto "$m/WebPad.app" "$2.new"; then rm -rf "$2" && mv "$2.new" "$2"; fi
-hdiutil detach -quiet "$m"; open "$2""#;
-    std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(dmg).arg(app).spawn().map(|_| ()).map_err(|e| e.to_string())
+    // Whatever fails, WebPad opens again.
+    let script = format!(r#"{WAIT}m=$(mktemp -d); if hdiutil attach -nobrowse -quiet -mountpoint "$m" "$2"; then
+rm -rf "$3.new"; if ditto "$m/WebPad.app" "$3.new"; then rm -rf "$3" && mv "$3.new" "$3"; fi
+hdiutil detach -quiet "$m"; fi; open "$3""#);
+    std::process::Command::new("/bin/sh").arg("-c").arg(script).arg("sh").arg(std::process::id().to_string()).arg(dmg).arg(app).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]

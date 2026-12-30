@@ -48,6 +48,9 @@ pub struct Download {
     pub parts: Vec<Part>,
     pub status: Status,
     pub error: Option<String>,
+    /// The server's mark for this version of the file (ETag, else its date), so a resume never joins two versions.
+    #[serde(default)]
+    pub version: Option<String>,
     /// A PDF fetched only to read in a tab: kept out of the list, opened when done.
     #[serde(default)]
     pub view_only: bool,
@@ -55,7 +58,7 @@ pub struct Download {
 
 impl Download {
     pub fn new(url: &str, path: PathBuf) -> Self {
-        Download { id: uuid::Uuid::new_v4(), url: url.into(), path, total: None, ranges: false, parts: Vec::new(), status: Status::Running, error: None, view_only: false }
+        Download { id: uuid::Uuid::new_v4(), url: url.into(), path, total: None, ranges: false, parts: Vec::new(), status: Status::Running, error: None, version: None, view_only: false }
     }
 
     pub fn received(&self) -> u64 {

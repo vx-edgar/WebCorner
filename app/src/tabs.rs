@@ -189,24 +189,31 @@ pub fn save_in_page_js(url: &str) -> String {
     )
 }
 
-/// Script that gives `paths` to a page as an HTML drop (dragenter, dragover, drop) at (x, y).
+/// Dropped files for `drop_js`: name, type and contents of each. Also the names of those left out for size.
 /// shortcut: files go inline as base64, capped at 100 MB a drop; stream them if bigger drops are needed.
-pub fn drop_js(paths: &[PathBuf], x: i32, y: i32) -> String {
+pub fn drop_files(paths: &[PathBuf]) -> (Vec<serde_json::Value>, Vec<String>) {
     use base64::Engine;
-    let mut total = 0;
-    let files: Vec<serde_json::Value> = paths
-        .iter()
-        .filter_map(|p| {
-            let bytes = std::fs::read(p).ok()?; // folders are skipped
-            total += bytes.len();
-            if total > 100 << 20 {
-                return None;
-            }
-            let name = p.file_name()?.to_string_lossy().into_owned();
-            let mime = mime_guess::from_path(p).first_raw().unwrap_or("");
-            Some(serde_json::json!([name, mime, base64::engine::general_purpose::STANDARD.encode(bytes)]))
-        })
-        .collect();
+    let (mut total, mut files, mut too_big) = (0, Vec::new(), Vec::new());
+    for p in paths {
+        let (Ok(m), Some(name)) = (p.metadata(), p.file_name()) else { continue };
+        let name = name.to_string_lossy().into_owned();
+        if !m.is_file() {
+            continue; // folders are skipped
+        }
+        if total + m.len() > 100 << 20 {
+            too_big.push(name); // before reading it into memory
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(p) else { continue };
+        total += m.len();
+        let mime = mime_guess::from_path(p).first_raw().unwrap_or("");
+        files.push(serde_json::json!([name, mime, base64::engine::general_purpose::STANDARD.encode(bytes)]));
+    }
+    (files, too_big)
+}
+
+/// Script that gives `files` to a page as an HTML drop (dragenter, dragover, drop) at (x, y).
+pub fn drop_js(files: Vec<serde_json::Value>, x: i32, y: i32) -> String {
     format!(
         r#"(() => {{
   const dt = new DataTransfer();
@@ -697,7 +704,7 @@ fn build_view(
             let p = proxy.clone();
             move |url, path, ok| {
                 let path = path.or_else(|| SAVING.with(|m| m.borrow_mut().remove(&url))).filter(|p| p.is_file() || !ok);
-                // Files the page saved itself (WhatsApp, Telegram, Teams media are made in the page): PDFs
+                // Files the page saved itself (WhatsApp, Telegram media are made in the page): PDFs
                 // open in a tab, the rest join WebPad's downloads list so they can be found and opened.
                 match path {
                     // A file made in the page goes to main first: it asks where to save it (Save as).
@@ -747,6 +754,18 @@ fn build_view(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_dropped_file_too_big_for_a_page_is_named_not_read() {
+        let dir = std::env::temp_dir().join(format!("webpad-drop-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, big) = (dir.join("a.txt"), dir.join("film.mp4"));
+        std::fs::write(&small, "hi").unwrap();
+        std::fs::File::create(&big).unwrap().set_len(1 << 40).unwrap(); // 1 TB on paper: reading it would fail the test
+        let (files, too_big) = super::drop_files(&[big, dir.clone(), small]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((files.len(), files[0][0].as_str(), too_big), (1, Some("a.txt"), vec!["film.mp4".to_string()]));
+    }
+
+    #[test]
     fn overgrown_picks_what_a_reload_shrinks() {
         let id = uuid::Uuid::from_u128;
         let w = |n, now, fresh, free| super::Weight { tab: id(n), now, fresh, free };
@@ -784,7 +803,7 @@ mod tests {
     fn drop_js_carries_files() {
         let p = std::env::temp_dir().join("webpad-drop-test.png");
         std::fs::write(&p, b"hi").unwrap();
-        let js = super::drop_js(&[p], 10, 20);
+        let js = super::drop_js(super::drop_files(&[p]).0, 10, 20);
         assert!(js.contains(r#"["webpad-drop-test.png","image/png","aGk="]"#), "{js}");
         assert!(js.contains("elementFromPoint(10, 20)"));
         if let Ok(out) = std::env::var("DROP_JS_OUT") {

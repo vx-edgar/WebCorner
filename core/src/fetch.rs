@@ -10,6 +10,11 @@ use std::time::Duration;
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
+/// Give up on a connection silent this long. Not a limit on the whole transfer.
+const SILENCE: Duration = Duration::from_millis(if cfg!(test) { 1000 } else { 60_000 });
+/// A resumed part's answer when the file on the server is no longer the one we started.
+const CHANGED: &str = "the file changed on the server";
+
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     /// Every part is on disk, or `stop` was set.
@@ -21,7 +26,7 @@ pub enum Outcome {
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
+        .timeout_per_read(Some(SILENCE))
         .http_status_as_error(false)
         .user_agent(UA)
         // The OS's own TLS (SChannel, Secure Transport): its certificate store, no C crypto to build.
@@ -50,32 +55,48 @@ pub fn run(shared: &Mutex<Download>, stop: &AtomicBool) -> Result<Outcome, Strin
         } else {
             (header("content-length").and_then(|v| v.parse().ok()), false)
         };
-        shared.lock().unwrap().plan(total, ranges);
+        // Weak ETags (W/) can't vouch for byte ranges.
+        let version = header("etag").filter(|e| !e.starts_with("W/")).or_else(|| header("last-modified"));
+        let mut d = shared.lock().unwrap();
+        d.plan(total, ranges);
+        d.version = version;
     }
 
-    let (path, parts, total, ranges) = {
-        let d = shared.lock().unwrap();
-        (d.path.clone(), d.parts.clone(), d.total, d.ranges)
+    let (path, parts, total, ranges, version) = {
+        let mut d = shared.lock().unwrap();
+        if !d.path.exists() {
+            d.parts.iter_mut().for_each(|p| p.done = 0); // deleted while paused: nothing to add to
+        }
+        (d.path.clone(), d.parts.clone(), d.total, d.ranges, d.version.clone())
     };
-    prepare_file(&path, total, ranges, parts.iter().any(|p| p.done > 0))?;
-    std::thread::scope(|s| {
+    let resuming = ranges && parts.iter().any(|p| p.done > 0);
+    prepare_file(&path, total, resuming)?;
+    // Resuming: the size and, if the server gave one, the version must still be the same.
+    let same = resuming.then_some((total, version.as_deref()));
+    let done = std::thread::scope(|s| {
         let handles: Vec<_> = parts
             .iter()
             .enumerate()
             .filter(|(_, p)| !p.complete())
             .map(|(i, p)| {
                 let (agent, url, path, p) = (&agent, &url, &path, *p);
-                s.spawn(move || fetch_part(agent, url, path, p, ranges, i, shared, stop))
+                s.spawn(move || fetch_part(agent, url, path, p, ranges, same, i, shared, stop))
             })
             .collect();
         handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("crashed".into()))).collect::<Result<Vec<()>, String>>()
-    })?;
-    Ok(Outcome::Finished)
+    });
+    match done {
+        Err(e) if e == CHANGED && resuming => {
+            shared.lock().unwrap().parts.clear(); // from the start, as new
+            run(shared, stop)
+        }
+        r => r.map(|_| Outcome::Finished),
+    }
 }
 
 /// The file at its full size, ready for parts to write anywhere in it. Keeps what's there when resuming.
-fn prepare_file(path: &Path, total: Option<u64>, ranges: bool, resuming: bool) -> Result<(), String> {
-    let keep = resuming && ranges && path.exists();
+fn prepare_file(path: &Path, total: Option<u64>, resuming: bool) -> Result<(), String> {
+    let keep = resuming && path.exists();
     let f = OpenOptions::new().create(true).write(true).truncate(!keep).open(path).map_err(|e| e.to_string())?;
     if let (Some(t), false) = (total, keep) {
         f.set_len(t).map_err(|e| e.to_string())?;
@@ -84,14 +105,23 @@ fn prepare_file(path: &Path, total: Option<u64>, ranges: bool, resuming: bool) -
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fetch_part(agent: &ureq::Agent, url: &str, path: &Path, p: Part, ranges: bool, i: usize, shared: &Mutex<Download>, stop: &AtomicBool) -> Result<(), String> {
+fn fetch_part(agent: &ureq::Agent, url: &str, path: &Path, p: Part, ranges: bool, same: Option<(Option<u64>, Option<&str>)>, i: usize, shared: &Mutex<Download>, stop: &AtomicBool) -> Result<(), String> {
     let from = p.start + p.done;
     let mut req = agent.get(url).header("Accept-Encoding", "identity");
     if ranges {
         req = req.header("Range", &format!("bytes={from}-{}", p.end - 1));
     }
+    if let Some(v) = same.and_then(|(_, v)| v) {
+        req = req.header("If-Range", v); // a changed file comes back whole (200) instead of the range
+    }
     let r = req.call().map_err(|e| e.to_string())?;
     let want = if ranges { 206 } else { 200 };
+    if let Some((total, _)) = same {
+        let now = r.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(content_range_total);
+        if r.status().as_u16() == 200 || (r.status().as_u16() == 206 && now.is_some() && now != total) {
+            return Err(CHANGED.into());
+        }
+    }
     if r.status().as_u16() != want {
         return Err(format!("the server answered {}", r.status()));
     }
@@ -160,11 +190,14 @@ mod tests {
                 let body = body.clone();
                 std::thread::spawn(move || {
                     let mut r = std::io::BufReader::new(s.try_clone().unwrap());
-                    let mut range = None;
+                    let (mut range, mut current) = (None, true);
                     loop {
                         let mut line = String::new();
                         if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
                             break;
+                        }
+                        if let Some(v) = line.to_ascii_lowercase().strip_prefix("if-range: ") {
+                            current = v.trim() == "\"v1\"";
                         }
                         if let Some(v) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
                             let (a, b) = v.trim().split_once('-').unwrap();
@@ -173,10 +206,10 @@ mod tests {
                     }
                     let ct = if html { "text/html" } else { "application/octet-stream" };
                     let mut s = s;
-                    match range.filter(|_| ranges) {
+                    match range.filter(|_| ranges && current) {
                         Some((a, b)) => {
                             let part = &body[a..=b];
-                            write!(s, "HTTP/1.1 206 Partial Content\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{b}/{}\r\nConnection: close\r\n\r\n", part.len(), body.len()).unwrap();
+                            write!(s, "HTTP/1.1 206 Partial Content\r\nETag: \"v1\"\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{b}/{}\r\nConnection: close\r\n\r\n", part.len(), body.len()).unwrap();
                             let _ = s.write_all(part);
                         }
                         None => {
@@ -220,6 +253,7 @@ mod tests {
             f[s..s + 1000].copy_from_slice(&body[s..s + 1000]);
         }
         std::fs::write(&d.path, &f).unwrap();
+        d.version = Some("\"v1\"".into());
         d.prepare_resume();
         let d = Mutex::new(d);
         assert_eq!(run(&d, &AtomicBool::new(false)), Ok(Outcome::Finished));
@@ -244,6 +278,60 @@ mod tests {
         let d = Mutex::new(Download::new(&serve(data(100), true, true), dir.path().join("f.bin")));
         assert_eq!(run(&d, &AtomicBool::new(false)), Ok(Outcome::HandBack));
         assert!(!dir.path().join("f.bin").exists());
+    }
+
+    /// Sends `n` chunks of 1000 bytes, one each `gap`, then hangs if `stall`.
+    fn drip(n: usize, gap: Duration, stall: bool) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let _ = s.read(&mut [0; 4096]);
+                    let len = n * 1000 + stall as usize;
+                    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+                    for _ in 0..n {
+                        std::thread::sleep(gap);
+                        let _ = s.write_all(&[7; 1000]);
+                    }
+                    if stall {
+                        std::thread::sleep(SILENCE * 4);
+                    }
+                });
+            }
+        });
+        format!("http://{addr}/slow.bin")
+    }
+
+    #[test]
+    fn slow_is_fine_but_silence_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        // Twice the silence limit in all, never silent for long.
+        let d = Mutex::new(Download::new(&drip(20, SILENCE / 10, false), dir.path().join("slow")));
+        assert_eq!(run(&d, &AtomicBool::new(false)), Ok(Outcome::Finished));
+        assert_eq!(std::fs::metadata(dir.path().join("slow")).unwrap().len(), 20_000);
+        let t = std::time::Instant::now();
+        let d = Mutex::new(Download::new(&drip(1, Duration::ZERO, true), dir.path().join("dead")));
+        assert!(run(&d, &AtomicBool::new(false)).is_err());
+        assert!(t.elapsed() < SILENCE * 3);
+    }
+
+    #[test]
+    fn a_file_that_changed_while_paused_starts_over() {
+        // Same size, another version mark; then another size with no mark saved (downloads from before 0.1.33).
+        for (len, mark) in [(0, Some("\"old\"")), (500, None)] {
+            let old = 2 * crate::download::MIN_PART as usize;
+            let body = data(old + len);
+            let dir = tempfile::tempdir().unwrap();
+            let mut d = Download::new(&serve(body.clone(), true, false), dir.path().join("f.bin"));
+            d.plan(Some(old as u64), true);
+            d.version = mark.map(Into::into);
+            d.parts.iter_mut().for_each(|p| p.done = 1000);
+            std::fs::write(&d.path, vec![0xEE; old]).unwrap();
+            let d = Mutex::new(d);
+            assert_eq!(run(&d, &AtomicBool::new(false)), Ok(Outcome::Finished));
+            assert!(std::fs::read(&d.into_inner().unwrap().path).unwrap() == *body);
+        }
     }
 
     #[test]

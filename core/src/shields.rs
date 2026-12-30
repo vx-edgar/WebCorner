@@ -103,6 +103,18 @@ impl UpgradeGuard {
 
 const CHUNK: usize = 50_000;
 
+/// The name WebKit keeps compiled rule list `n` of `total` under.
+pub fn rule_list_id(prefix: &str, n: usize, total: usize) -> String {
+    format!("{prefix}{n:02}-of-{total:02}")
+}
+
+/// The compiled lists among `have`, if every one is there; empty = build them all (again).
+pub fn all_rule_lists(prefix: &str, have: &[String]) -> Vec<String> {
+    let total = have.iter().find_map(|id| id.strip_prefix(prefix)?.split_once("-of-")?.1.parse().ok()).unwrap_or(0);
+    let want: Vec<String> = (0..total).map(|n| rule_list_id(prefix, n, total)).collect();
+    if want.iter().all(|id| have.contains(id)) { want } else { Vec::new() }
+}
+
 /// WebKit content-blocker JSON for the lists, split into arrays of at most 50 000 rules.
 pub fn content_blocking_json(list_texts: &[&str]) -> Vec<String> {
     let mut set = FilterSet::new(true); // into_content_blocking needs debug mode
@@ -120,6 +132,15 @@ pub fn content_blocking_json(list_texts: &[&str]) -> Vec<String> {
 mod tests {
     use super::*;
     const LIST: &str = "||ads.example.com^\n@@||ads.example.com/allowed.js\n";
+
+    #[test]
+    fn half_built_rule_lists_are_built_again() {
+        let ids: Vec<String> = (0..3).map(|n| rule_list_id("v2-", n, 3)).collect();
+        assert_eq!(all_rule_lists("v2-", &ids), ids);
+        assert!(all_rule_lists("v2-", &ids[..2]).is_empty());
+        assert!(all_rule_lists("v2-", &["v2-00".into(), "v1-00-of-01".into()]).is_empty());
+        assert!(all_rule_lists("v2-", &[]).is_empty());
+    }
 
     #[test] fn blocks_listed_third_party_script() {
         let s = Shields::from_list(LIST);

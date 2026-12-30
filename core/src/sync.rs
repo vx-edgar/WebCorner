@@ -42,9 +42,10 @@ pub fn fingerprint(s: &Session) -> String {
 }
 
 /// Take another computer's pads, tabs and settings, keeping this computer's own: titles, selections,
-/// download folder, sync folder, monitor and open-at-login.
+/// download folder, sync folder, monitor and open-at-login, what's showing (Home, Downloads), closed
+/// tabs, and which tabs sleep or have news.
 pub fn adopt(local: &mut Session, remote: Session) {
-    let titles: HashMap<_, _> = local.pads.iter().flat_map(|p| &p.tabs).map(|t| (t.id, t.title.clone())).collect();
+    let tabs: HashMap<_, _> = local.pads.iter().flat_map(|p| &p.tabs).map(|t| (t.id, (t.title.clone(), t.asleep, t.attention))).collect();
     let picks: HashMap<_, _> = local.pads.iter().map(|p| (p.id, p.selected_tab)).collect();
     let mut s = remote;
     s.pads.retain(|p| p.id != PDF_PAD);
@@ -65,8 +66,8 @@ pub fn adopt(local: &mut Session, remote: Session) {
             _ => p.tabs.first().map(|t| t.id),
         };
         for t in &mut p.tabs {
-            if let Some(title) = titles.get(&t.id) {
-                t.title = title.clone();
+            if let Some((title, asleep, attention)) = tabs.get(&t.id) {
+                (t.title, t.asleep, t.attention) = (title.clone(), *asleep, *attention);
             }
         }
     }
@@ -78,6 +79,7 @@ pub fn adopt(local: &mut Session, remote: Session) {
     s.settings.device_id = mine.device_id.clone();
     s.settings.device_name = mine.device_name.clone();
     s.settings.open_at_login = mine.open_at_login;
+    (s.home, s.home_downloads, s.closed) = (local.home, local.home_downloads, std::mem::take(&mut local.closed));
     s.ensure_comms();
     *local = s;
 }
@@ -275,14 +277,20 @@ mod tests {
     }
 
     #[test]
-    fn adopt_keeps_local_titles_for_the_same_tabs() {
+    fn adopt_keeps_what_this_computer_shows() {
         let mut a = Session::default();
-        a.add_pad("example.com");
-        a.pads[0].tabs[0].title = "(2) Mail".into();
+        let pad = a.add_pad("example.com").unwrap();
+        let tab = a.new_tab(pad, "example.com/2").unwrap();
+        a.close_tab(pad, tab);
+        let t = &mut a.pads[0].tabs[0];
+        (t.title, t.asleep, t.attention) = ("(2) Mail".into(), true, true);
+        (a.home, a.home_downloads) = (true, true);
         let remote = write_read(&a);
         adopt(&mut a, remote);
+        assert!(a.home && a.home_downloads && a.closed.len() == 1);
         let pad = a.pads.iter().find(|p| !p.comms).unwrap();
         assert_eq!(pad.tabs[0].title, "(2) Mail");
+        assert!(pad.tabs[0].asleep && pad.tabs[0].attention);
     }
 
     #[test]

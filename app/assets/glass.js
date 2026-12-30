@@ -13,17 +13,14 @@
       "--conversation-panel-background", "--conversation-header-background", "--background-default",
       "--compose-panel-background", "--rich-text-panel-background", "--intro-background", "--search-container-background"]],
     [/telegram\.org$/, ["--color-background", "--color-background-secondary", "--color-chat-hover", "--color-background-compact-menu"]],
-    [/messenger\.com$/, ["--web-wash", "--surface-background", "--wash", "--primary-background", "--messenger-card-background"]],
     [/instagram\.com$/, ["--ig-primary-background", "--ig-secondary-background", "--ig-banner-background"]],
-    [/teams\.(microsoft|live)\.com$/, ["--colorNeutralBackground1", "--colorNeutralBackground2", "--colorNeutralBackground3",
-      "--colorNeutralBackground4", "--colorNeutralBackgroundCanvas", "--colorSubtleBackground"]],
   ];
   const app = byApp.find(([re]) => re.test(host));
   // Other sites added to Comms (Facebook...) stay as they are: guessing their colors made text unreadable.
   if (!app) return;
   // One WebPad look for every messenger: the same font, text, accent and bubble colors, set through
   // each app's own color variables (and Telegram's bubble element, which shares a variable with its panels).
-  // shortcut: Messenger, Instagram and Teams bubbles aren't recolored (no stable variable found); check on real accounts.
+  // shortcut: Instagram bubbles aren't recolored (no stable variable found); check on real accounts.
   const skin = [
     [/whatsapp\.com$/, { "--incoming-background": "var(--wp-in)", "--outgoing-background": "var(--wp-out)", "--message-primary": "var(--wp-text)",
       "--primary": "var(--wp-text)", "--primary-strong": "var(--wp-text)", "--teal": "var(--wp-accent)", "--primary-title": "var(--wp-text)" },
@@ -31,10 +28,7 @@
     [/telegram\.org$/, { "--color-text": "var(--wp-text)", "--color-primary": "var(--wp-accent)", "--color-background-own": "var(--wp-out)",
       "--color-background-own-selected": "var(--wp-out)", "--color-accent-own": "var(--wp-text)", "--color-message-meta-own": "var(--wp-dim)" },
       `.Message .message-content { --background-color: var(--wp-in) !important; } .Message.own .message-content { --background-color: var(--wp-out) !important; }`],
-    [/messenger\.com$/, { "--primary-text": "var(--wp-text)", "--secondary-text": "var(--wp-dim)", "--accent": "var(--wp-accent)", "--primary-button-background": "var(--wp-accent)" }, ""],
     [/instagram\.com$/, { "--ig-primary-text": "var(--wp-text)", "--ig-secondary-text": "var(--wp-dim)", "--ig-primary-button": "var(--wp-accent)" }, ""],
-    [/teams\.(microsoft|live)\.com$/, { "--colorNeutralForeground1": "var(--wp-text)", "--colorNeutralForeground2": "var(--wp-dim)",
-      "--colorBrandBackground": "var(--wp-accent)", "--colorBrandForeground1": "var(--wp-accent)", "--colorBrandBackground2": "var(--wp-out)" }, ""],
   ].find(([re]) => re.test(host));
   const skinVars = skin ? Object.entries(skin[1]).map(([k, v]) => `${k}: ${v} !important;`).join(" ") : "";
   const css = `
@@ -42,10 +36,10 @@
       --wp-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
     @media (prefers-color-scheme: dark) { :root { --webpad-glass: rgba(0, 0, 0, 0.08); --wp-in: #1f1f1f; --wp-out: #48484a; --wp-text: #f0f0f0; --wp-dim: #a6a6a6; --wp-accent: #f2f2f2; --wp-solid: #141414; } }
     body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
-    ${skin ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
+    ${skin ? `:root, body, body[class], [data-theme], .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
     ${/Windows/.test(navigator.userAgent) ? "html { background: rgba(246, 246, 246, var(--wp-tint, .65)) !important; } @media (prefers-color-scheme: dark) { html { background: rgba(0, 0, 0, var(--wp-tint, .65)) !important; } } /* the panel's own layer (chrome.html --t) isn't behind pages there */" : ""}
-    ${app ? `:root, body, body[class], [data-theme], .fui-FluentProvider, .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
+    ${app ? `:root, body, body[class], [data-theme], .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
   // Names this page defines but the lists above miss (apps rename their variables): background-like
   // ones turn to glass, bubble-like ones take the WebPad bubble colors. Looked up again as the app loads.
   const guess = () => {

@@ -1,6 +1,6 @@
 use crate::UserEvent;
 use block2::RcBlock;
-use drift_core::shields::{content_blocking_json, https_upgrade_rules_json, EASYLIST, EASYPRIVACY, LISTS_VERSION};
+use drift_core::shields::{all_rule_lists, content_blocking_json, https_upgrade_rules_json, EASYLIST, EASYPRIVACY, LISTS_VERSION, rule_list_id};
 use objc2::rc::{Retained, Weak};
 use objc2::MainThreadMarker;
 use objc2_foundation::{NSArray, NSError, NSString};
@@ -127,10 +127,8 @@ pub fn start_shields(proxy: &EventLoopProxy<UserEvent>) {
     let proxy = proxy.clone();
     let block = RcBlock::new(move |ids: *mut NSArray<NSString>| {
         let p = prefix();
-        let mut ids: Vec<String> = unsafe { ids.as_ref() }
-            .map(|a| a.iter().map(|s| s.to_string()).filter(|s| s.starts_with(&p)).collect())
-            .unwrap_or_default();
-        ids.sort();
+        let have: Vec<String> = unsafe { ids.as_ref() }.map(|a| a.iter().map(|s| s.to_string()).collect()).unwrap_or_default();
+        let ids = all_rule_lists(&p, &have);
         if ids.is_empty() {
             let proxy = proxy.clone();
             std::thread::spawn(move || {
@@ -153,7 +151,7 @@ pub fn start_shields(proxy: &EventLoopProxy<UserEvent>) {
 pub fn compile_rules(chunks: Vec<String>) {
     let p = prefix();
     for (n, json) in chunks.iter().enumerate() {
-        compile(&format!("{p}{n:02}"), json);
+        compile(&rule_list_id(&p, n, chunks.len()), json);
     }
 }
 

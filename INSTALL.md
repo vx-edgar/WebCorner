@@ -7,9 +7,7 @@ It isn't signed with a paid Apple or Microsoft certificate, so your computer wil
 ## Which file?
 
 - **Mac with Apple Silicon (M1, M2, M3, M4…)**: `WebPad_<version>_aarch64.dmg`
-- **Mac with Intel**: `WebPad_<version>_x64.dmg`
-  - Not sure? Apple menu > About This Mac. "Chip: Apple M…" means Apple Silicon; "Processor: Intel" means Intel.
-- **Windows 10 or 11**: `WebPad_<version>_x64-setup.exe`
+- **Windows 11**: `WebPad_<version>_x64-setup.exe`
 
 WebPad needs macOS 14 (Sonoma) or newer.
 

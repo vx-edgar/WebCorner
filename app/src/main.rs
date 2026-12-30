@@ -87,6 +87,8 @@ pub enum UserEvent {
     VideoFormats(String),
     /// A video download stopped (done, paused or failed).
     VideoEnded,
+    /// Something the user asked for didn't work: its name and why, for the downloads list.
+    Failed(String, String),
     /// macOS: content-blocker JSON built off the main thread, ready to compile.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     ContentRules(Vec<String>),
@@ -107,6 +109,8 @@ const TYPED_JS: &str = "(window.__wpTyped?.isConnected && !!(window.__wpTyped.va
 const PLACE_EVERY: Duration = Duration::from_secs(10);
 /// Another computer unused this long has been left: this one gets ready where it was.
 const LEFT_MS: u64 = 20_000;
+/// The session as last synced (`sync::fingerprint`), in the data folder.
+const SYNCED_FILE: &str = "synced.json";
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// Smallest panel, in logical pixels.
 const MIN_SIZE: (f64, f64) = (360.0, 320.0);
@@ -165,6 +169,8 @@ pub struct App {
     /// What this computer last wrote to or took from the sync folder (`sync::fingerprint`).
     sync_last: String,
     sync_mtime: Option<std::time::SystemTime>,
+    /// Changes here still have to go to the sync folder (it was locked, or another computer's version came first).
+    sync_retry: bool,
     last_sync_check: Instant,
     /// Clock readings at the last tick: a big jump means the computer slept.
     last_wall: SystemTime,
@@ -337,9 +343,23 @@ impl App {
         }
     }
 
+    /// Where downloads go: the folder used last, else the computer's Downloads.
+    fn download_dir(&self) -> Option<PathBuf> {
+        self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from))
+    }
+
+    /// Tell the user something didn't work, in the downloads list.
+    fn say_failed(&mut self, name: &str, error: &str) {
+        self.downloads.add_note(name, error);
+        self.refresh_downloads();
+        if !(self.session.home && self.session.home_downloads) {
+            let _ = self.chrome.evaluate_script("showDownloads()"); // the Downloads page shows it already
+        }
+    }
+
     /// The save dialog, starting in the folder used last time (else Downloads); remembers the choice.
     fn ask_save_path(&mut self, name: &str) -> Option<PathBuf> {
-        let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from));
+        let dir = self.download_dir();
         // Parented to the panel: the panel stays on top of other windows, so a dialog without a parent opened behind it.
         let mut dialog = rfd::FileDialog::new().set_title("Save download").set_parent(&self.window).set_file_name(name);
         if let Some(d) = dir {
@@ -353,7 +373,7 @@ impl App {
 
     /// A magnet link or .torrent: pick a folder (starting at the last one used), then hand it to the torrent engine.
     fn add_torrent(&mut self, url: &str) {
-        let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from));
+        let dir = self.download_dir();
         let mut dialog = rfd::FileDialog::new().set_title("Save torrent to folder").set_parent(&self.window);
         if let Some(d) = dir {
             dialog = dialog.set_directory(d);
@@ -391,8 +411,8 @@ impl App {
         let Some(dest) = self.ask_save_path(&name) else { return };
         if u.scheme() == "file" {
             if let Ok(src) = u.to_file_path() {
-                if let Err(e) = std::fs::copy(&src, &dest) {
-                    eprintln!("webpad: could not save {}: {e}", dest.display());
+                if let Err(e) = drift_core::files::copy(&src, &dest) {
+                    self.say_failed(&name, &format!("couldn't save it: {e}"));
                 }
             }
         } else {
@@ -434,18 +454,34 @@ impl App {
         self.sync_push();
     }
 
+    /// `fp` is now both here and in the sync folder. Kept on disk too, so changes that didn't make it
+    /// into the folder before WebPad quit are known at the next start.
+    fn set_synced(&mut self, fp: String) {
+        let _ = std::fs::write(data_dir().join(SYNCED_FILE), &fp);
+        self.sync_last = fp;
+    }
+
     fn sync_push(&mut self) {
+        self.sync_retry = false;
         let Some(dir) = self.session.settings.sync_dir.clone() else { return };
         let fp = drift_core::sync::fingerprint(&self.session);
         if fp == self.sync_last {
             return;
         }
+        // Another computer's version came since we last looked: `sync_pull` first, never write over it.
+        if sync_mtime(&dir) != self.sync_mtime {
+            self.sync_retry = true;
+            return;
+        }
         match drift_core::sync::write(&dir, &self.session, epoch_ms()) {
             Ok(()) => {
-                self.sync_last = fp;
+                self.set_synced(fp);
                 self.sync_mtime = sync_mtime(&dir);
             }
-            Err(e) => eprintln!("webpad: could not write to sync folder {}: {e}", dir.display()),
+            Err(e) => {
+                eprintln!("webpad: could not write to sync folder {}: {e}", dir.display());
+                self.sync_retry = true;
+            }
         }
     }
 
@@ -459,7 +495,6 @@ impl App {
         }
     }
 
-    /// Take what another computer wrote to the sync folder since we last looked.
     /// Light/dark for the panel, its menus and every page: macOS follows the app's appearance;
     /// WebView2 needs each profile told (the chrome's covers the address bar and downloads widget).
     fn apply_theme(&self) {
@@ -481,23 +516,44 @@ impl App {
         }
     }
 
+    /// Take what another computer wrote to the sync folder since we last looked.
     fn sync_pull(&mut self) {
         let Some(dir) = self.session.settings.sync_dir.clone() else { return };
         let m = sync_mtime(&dir);
-        if m.is_none() || m == self.sync_mtime {
+        let Some(at) = m else {
+            if dir.is_dir() {
+                self.sync_mtime = None; // the file was deleted: ours goes there next
+            }
             return;
+        };
+        if m == self.sync_mtime {
+            return;
+        }
+        let Some(shared) = drift_core::sync::read(&dir) else {
+            // Mid-download by the cloud drive: next look. Still unreadable a minute later: broken, ours may replace it.
+            if at.elapsed().is_ok_and(|t| t > Duration::from_secs(60)) {
+                self.sync_mtime = m;
+            }
+            return;
+        };
+        let (fp, ours) = (drift_core::sync::fingerprint(&shared.session), drift_core::sync::fingerprint(&self.session));
+        if fp == self.sync_last || fp == ours {
+            self.sync_mtime = m;
+            if fp != self.sync_last {
+                self.set_synced(fp);
+            }
+            return;
+        }
+        if ours != self.sync_last {
+            // Both changed: keep ours aside, or wait until that works.
+            if let Err(e) = drift_core::sync::backup(&dir, &self.session, epoch_ms()) {
+                eprintln!("webpad: could not write to sync folder {}: {e}", dir.display());
+                return;
+            }
         }
         self.sync_mtime = m;
-        let Some(shared) = drift_core::sync::read(&dir) else { return }; // mid-download by the cloud drive: next look
-        let fp = drift_core::sync::fingerprint(&shared.session);
-        if fp == self.sync_last {
-            return;
-        }
-        if self.dirty_since.is_some() && drift_core::sync::fingerprint(&self.session) != self.sync_last {
-            let _ = drift_core::sync::backup(&dir, &self.session, epoch_ms()); // both changed: keep ours aside
-        }
         drift_core::sync::adopt(&mut self.session, shared.session);
-        self.sync_last = fp;
+        self.set_synced(fp);
         if let Err(e) = session::save(&self.session_path, &self.session) {
             eprintln!("webpad: could not save session: {e}");
         }
@@ -557,7 +613,7 @@ impl App {
         }
         if in_step {
             // Its address for the tab may be ahead of the shared file: writing ours now could undo a change on its way.
-            self.sync_last = drift_core::sync::fingerprint(&self.session);
+            self.set_synced(drift_core::sync::fingerprint(&self.session));
         }
         self.picked = d.tab.map(|t| (t, d.place.clone()));
         if let Some(t) = d.tab {
@@ -601,13 +657,8 @@ impl App {
         let Some(dir) = rfd::FileDialog::new().set_title("Pick a folder in iCloud Drive, OneDrive or Dropbox").set_parent(&self.window).pick_folder() else { return };
         self.session.settings.sync_dir = Some(dir.clone());
         self.sync_mtime = None;
-        if drift_core::sync::read(&dir).is_some() {
-            let _ = drift_core::sync::backup(&dir, &self.session, epoch_ms());
-            self.sync_last = String::new();
-            self.sync_pull();
-        } else {
-            self.sync_last = String::new();
-        }
+        self.set_synced(String::new());
+        self.sync_pull(); // keeps ours aside if the folder already has another computer's
         self.mark_dirty();
         self.refresh_ui();
     }
@@ -854,7 +905,7 @@ impl App {
                     self.add_torrent(&url);
                 } else if (url.starts_with("http://") || url.starts_with("https://")) && !name.contains('.') {
                     // A page, not a file (a YouTube link...): its video, in the best quality.
-                    let dir = self.session.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+                    let dir = self.download_dir().unwrap_or_else(|| PathBuf::from("."));
                     self.videos.start(&url, 0, dir);
                     self.refresh_downloads();
                 } else if url.starts_with("http://") || url.starts_with("https://") {
@@ -873,7 +924,7 @@ impl App {
                 return;
             }
             Command::GrabVideo { url, height } => {
-                let dir = s.settings.download_dir.clone().filter(|d| d.is_dir()).or_else(|| directories::UserDirs::new()?.download_dir().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+                let dir = self.download_dir().unwrap_or_else(|| PathBuf::from("."));
                 self.videos.start(&url, height, dir);
                 self.refresh_downloads();
                 let _ = self.chrome.evaluate_script("showDownloads()");
@@ -1231,6 +1282,7 @@ impl App {
                 let _ = self.chrome.evaluate_script(&format!("videoFormats({json})"));
             }
             UserEvent::VideoEnded => self.refresh_downloads(),
+            UserEvent::Failed(name, error) => self.say_failed(&name, &error),
             UserEvent::UpdateFound(ver, url) => {
                 let _ = self.chrome.evaluate_script(&format!("showUpdate({})", serde_json::Value::String(ver.clone())));
                 self.update = Some((ver, url));
@@ -1275,7 +1327,7 @@ impl App {
             UserEvent::FetchPdf(tab, url) => {
                 let last = url::Url::parse(&url).ok().and_then(|u| u.path_segments()?.next_back().map(percent_decode)).unwrap_or_default();
                 // The address picks the name: no folders, and always a .pdf.
-                let name: String = last.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).collect();
+                let name = drift_core::files::safe_name(&last);
                 let stem = if tabs::is_pdf(std::path::Path::new(&name)) { &name[..name.len() - 4] } else { &name };
                 let stem = stem.trim_matches(['.', ' ']);
                 self.fetch_pdf(tab, &url, &format!("{}.pdf", if stem.is_empty() { "document" } else { stem }));
@@ -1319,7 +1371,7 @@ impl App {
                 }
             }
             UserEvent::ViewDownloadDone(url, mut path, ok) => {
-                // A file the page made itself (WhatsApp, Telegram, Teams): Save as, like their desktop apps.
+                // A file the page made itself (WhatsApp, Telegram): Save as, like their desktop apps.
                 // Cancelled, it stays where it was saved (the download folder).
                 if ok && (url.starts_with("blob:") || url.starts_with("data:")) {
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1333,6 +1385,9 @@ impl App {
                         let _ = self.proxy.send_event(UserEvent::OpenPdf(path, None));
                         return;
                     }
+                }
+                if ok {
+                    downloads::mark_from_web(&path);
                 }
                 self.downloads.add_done(&url, path, ok);
                 self.refresh_downloads();
@@ -1411,8 +1466,12 @@ impl App {
             UserEvent::Fullscreen(tab, on) => self.set_fullscreen(tab, on),
             UserEvent::PageDrop(tab, paths, (x, y)) => {
                 let (x, y) = self.tabs.page_point(tab, (x, y), self.win.1);
-                if let Some(v) = self.tabs.get(tab) {
-                    let _ = v.evaluate_script(&tabs::drop_js(&paths, x, y));
+                let (files, too_big) = tabs::drop_files(&paths);
+                if let Some(v) = self.tabs.get(tab).filter(|_| !files.is_empty()) {
+                    let _ = v.evaluate_script(&tabs::drop_js(files, x, y));
+                }
+                for name in too_big {
+                    self.say_failed(&name, "too big to drop on a page (100 MB at most)");
                 }
             }
             UserEvent::NewTab(_, url) if url.starts_with("magnet:") => self.add_torrent(&url),
@@ -1483,7 +1542,6 @@ impl App {
             panel: if matches!(self.reveal.phase, Phase::Shown) { units::window_rect(&self.window) } else { self.panel_rect() },
             // Settings too: picking another hot spot or screen moves the panel out from under the pointer.
             editing: self.editing || self.menu.is_some_and(|(_, _, settings)| settings),
-            popup_open: false,
             pinned: self.stay || self.fullscreen.is_some(),
             app_focused,
         };
@@ -1541,10 +1599,16 @@ impl App {
         if self.revealed || self.last_sync_check.elapsed() >= Duration::from_secs(2) {
             self.last_sync_check = Instant::now();
             self.sync_pull();
+            if self.sync_retry {
+                self.sync_push();
+            }
             self.sync_devices();
         }
         if self.dirty_since.is_some_and(|t| t.elapsed() >= SAVE_DELAY) {
-            self.save_now();
+            self.sync_pull(); // before writing ours; it saves too if it took theirs
+            if self.dirty_since.is_some() {
+                self.save_now();
+            }
         }
         self.check_wake();
         match phase {
@@ -1684,6 +1748,13 @@ fn main() -> wry::Result<()> {
     }
 
     let proxy_dl = proxy.clone();
+    let downloads = downloads::Downloads::load(data.join("downloads.json"), proxy_dl.clone());
+    if session_path.ends_with("session.json") {
+        // PDFs fetched for reading go once their tab is closed. Not when the session couldn't be read: its tabs are unknown.
+        let open = session.pads.iter().flat_map(|p| &p.tabs).filter_map(|t| url::Url::parse(&t.url).ok()?.to_file_path().ok());
+        let keep: Vec<_> = open.chain(downloads.paths()).filter_map(|p| Some(p.file_name()?.to_owned())).collect();
+        drift_core::files::clean_dir(&data.join("pdf-cache"), &keep);
+    }
     let mut app = App {
         window,
         chrome,
@@ -1713,8 +1784,8 @@ fn main() -> wry::Result<()> {
         proxy,
         last_monitor_check: Instant::now(),
         zoom: Default::default(),
-        downloads: downloads::Downloads::load(data.join("downloads.json"), proxy_dl.clone()),
-        torrents: torrents::Torrents::load(data.join("torrents")),
+        downloads,
+        torrents: torrents::Torrents::load(data.join("torrents"), proxy_dl.clone()),
         videos: videos::Videos::new(data.join("tools"), proxy_dl.clone()),
         last_downloads_ui: Instant::now(),
         mods: Default::default(),
@@ -1727,6 +1798,7 @@ fn main() -> wry::Result<()> {
         widget_json: None,
         sync_last: String::new(),
         sync_mtime: None,
+        sync_retry: false,
         last_sync_check: Instant::now(),
         last_wall: SystemTime::now(),
         last_tick: Instant::now(),
@@ -1747,7 +1819,9 @@ fn main() -> wry::Result<()> {
         tray: None,
         update: None,
     };
-    app.sync_last = drift_core::sync::fingerprint(&app.session);
+    let fp = drift_core::sync::fingerprint(&app.session);
+    app.sync_last = std::fs::read_to_string(data.join(SYNCED_FILE)).unwrap_or_else(|_| fp.clone());
+    app.sync_retry = app.sync_last != fp;
     let st = &app.session.settings;
     app.used_at = st.sync_dir.as_ref().and_then(|d| drift_core::sync::read_device(d, &st.device_id)).map_or(0, |d| d.used_at);
     app.apply_theme();

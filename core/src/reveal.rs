@@ -17,7 +17,6 @@ pub struct Inputs {
     /// The panel's on-screen rect when fully shown.
     pub panel: Rect,
     pub editing: bool,
-    pub popup_open: bool,
     /// The Stay button.
     pub pinned: bool,
     pub app_focused: bool,
@@ -120,7 +119,7 @@ impl Reveal {
                 if i.pinned && self.left_spot && dwelled {
                     // Pinned: the hot spot toggles it, so touching it again slides it away.
                     self.tuck(now);
-                } else if i.pinned || i.popup_open {
+                } else if i.pinned {
                     self.away_since = None;
                 } else if !i.app_focused {
                     self.phase = Phase::Hiding { since_ms: now };
@@ -221,7 +220,7 @@ mod tests {
     const MON: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
     fn panel() -> Rect { Rect { x: 1440, y: 0, w: 480, h: 1080 } }
     fn inp(now_ms: u64, pointer: (f64, f64)) -> Inputs {
-        Inputs { now_ms, pointer, monitor: MON, panel: panel(), editing: false, popup_open: false, pinned: false, app_focused: true }
+        Inputs { now_ms, pointer, monitor: MON, panel: panel(), editing: false, pinned: false, app_focused: true }
     }
     fn is_showing(p: Phase) -> bool { matches!(p, Phase::Showing { .. }) }
     fn is_hiding(p: Phase) -> bool { matches!(p, Phase::Hiding { .. }) }
@@ -324,10 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn stays_open_while_popup_or_pinned() {
-        let mut r = shown();
-        run(&mut r, Edge::Right, 1000, 6000, |t| Inputs { popup_open: true, ..inp(t, (100.0, 500.0)) });
-        assert_eq!(r.phase, Phase::Shown);
+    fn stays_open_while_pinned() {
         let mut r = shown();
         run(&mut r, Edge::Right, 1000, 6000, |t| Inputs { pinned: true, ..inp(t, (100.0, 500.0)) });
         assert_eq!(r.phase, Phase::Shown);

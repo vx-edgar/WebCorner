@@ -22,6 +22,8 @@ struct Item {
 
 pub struct Downloads {
     items: Vec<Item>,
+    /// Failures with nothing to resume (a torrent that couldn't start, a copy that failed): id, name, why. Not saved.
+    notes: Vec<(DownloadId, String, String)>,
     file: PathBuf,
     proxy: EventLoopProxy<UserEvent>,
 }
@@ -29,8 +31,8 @@ pub struct Downloads {
 impl Downloads {
     pub fn load(file: PathBuf, proxy: EventLoopProxy<UserEvent>) -> Self {
         let saved = std::fs::read_to_string(&file).map(|s| restore(&s)).unwrap_or_default();
-        let items = saved.into_iter().map(|d| item(d, None)).collect();
-        Downloads { items, file, proxy }
+        let items = saved.into_iter().filter(|d| !d.view_only).map(|d| item(d, None)).collect();
+        Downloads { items, notes: Vec::new(), file, proxy }
     }
 
     pub fn start(&mut self, url: &str, path: PathBuf, tab: TabId, view_only: bool) {
@@ -58,6 +60,14 @@ impl Downloads {
         self.save();
     }
 
+    pub fn add_note(&mut self, name: &str, error: &str) {
+        self.notes.insert(0, (DownloadId::new_v4(), name.into(), error.into()));
+    }
+
+    pub fn paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.items.iter().map(|i| i.d.lock().unwrap().path.clone())
+    }
+
     fn find(&self, id: DownloadId) -> Option<&Item> {
         self.items.iter().find(|i| i.d.lock().unwrap().id == id)
     }
@@ -83,6 +93,7 @@ impl Downloads {
     /// Stops it and forgets it; a file that never finished is deleted.
     pub fn remove(&mut self, id: DownloadId) {
         self.pause(id);
+        self.notes.retain(|n| n.0 != id);
         self.items.retain(|i| {
             let d = i.d.lock().unwrap();
             if d.id != id {
@@ -138,7 +149,10 @@ impl Downloads {
     /// The list chrome.html shows, with each running download's speed since the last call.
     pub fn ui_json(&mut self) -> String {
         let now = Instant::now();
-        let rows: Vec<_> = self
+        let notes = self.notes.iter().map(|(id, name, error)| {
+            serde_json::json!({ "id": id, "name": name, "received": 0, "total": null, "status": Status::Failed, "error": error, "speed": 0, "conns": 0, "note": true })
+        });
+        let rows = self
             .items
             .iter_mut()
             .filter(|i| !i.d.lock().unwrap().view_only)
@@ -160,9 +174,8 @@ impl Downloads {
                     "speed": i.speed.round(),
                     "conns": d.parts.iter().filter(|p| !p.complete()).count(),
                 })
-            })
-            .collect();
-        serde_json::Value::Array(rows).to_string()
+            });
+        serde_json::Value::from_iter(notes.chain(rows)).to_string()
     }
 }
 
@@ -179,7 +192,12 @@ fn spawn(it: &Item, proxy: EventLoopProxy<UserEvent>) {
             let mut g = d.lock().unwrap();
             match &r {
                 Ok(Outcome::Finished) if stop.load(Ordering::Relaxed) && !g.parts.iter().all(Part::complete) => g.status = Status::Paused,
-                Ok(Outcome::Finished) => g.status = Status::Done,
+                Ok(Outcome::Finished) => {
+                    if !g.view_only {
+                        mark_from_web(&g.path);
+                    }
+                    g.status = Status::Done;
+                }
                 Ok(Outcome::HandBack) => {}
                 Err(_) if stop.load(Ordering::Relaxed) => g.status = Status::Paused,
                 Err(e) => {
@@ -191,6 +209,28 @@ fn spawn(it: &Item, proxy: EventLoopProxy<UserEvent>) {
         };
         let _ = proxy.send_event(UserEvent::DownloadEnded(id, matches!(r, Ok(Outcome::HandBack))));
     });
+}
+
+/// The "came from the internet" mark browsers leave, so Windows and macOS check a program before it
+/// first runs. Not for WebPad's own updates and video tools. Drives that can't hold it go without.
+pub fn mark_from_web(path: &Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let mark = format!("0081;{now:08x};WebPad;");
+        if let Ok(p) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
+            unsafe { libc::setxattr(p.as_ptr(), c"com.apple.quarantine".as_ptr(), mark.as_ptr().cast(), mark.len(), 0, 0) };
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = path;
 }
 
 /// Opens the downloaded file, or its folder with the file selected.

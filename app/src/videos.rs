@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tao::event_loop::EventLoopProxy;
 
 /// Video rows share the downloads list; their ids carry this tag (as torrents carry theirs).
@@ -31,6 +32,10 @@ struct Job {
     p: Arc<Mutex<Progress>>,
     child: Arc<Mutex<Option<Child>>>,
     stop: Arc<AtomicBool>,
+    /// Removed from the list: its unfinished files go too.
+    cancelled: Arc<AtomicBool>,
+    /// Its unfinished files, until the video is complete.
+    parts: PathBuf,
 }
 
 pub struct Videos {
@@ -66,16 +71,40 @@ fn quiet(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Fetches whatever tool is missing. `name` is the file in `dir`; a zip is unpacked with the OS's tar.
+/// Ends yt-dlp and what it started: it's a small starter with the real program (and ffmpeg) under it.
+fn kill_tree(ch: &mut Child) {
+    #[cfg(windows)]
+    let _ = quiet(Command::new("taskkill").args(["/T", "/F", "/PID"]).arg(ch.id().to_string())).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(ch.id() as i32), libc::SIGKILL); // its own group (`run`)
+    }
+}
+
+/// YouTube changes often and old yt-dlps stop working: a new one this often.
+const YTDLP_AGE: Duration = Duration::from_secs(14 * 24 * 3600);
+
+fn older_than(p: &Path, age: Duration) -> bool {
+    p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > age))
+}
+
+/// Fetches whatever tool is missing, and a new yt-dlp when ours is old. `name` is the file in `dir`; a zip is unpacked with the OS's tar.
 fn ensure_tools(dir: &Path) -> Result<(), String> {
+    // One at a time: two videos started together would fetch into the same files.
+    static FETCHING: Mutex<()> = Mutex::new(());
+    let _one = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     for (name, url, inner) in TOOLS {
         let dest = dir.join(name);
-        if dest.exists() {
+        let have = dest.exists();
+        if have && !(inner.is_empty() && older_than(&dest, YTDLP_AGE)) {
             continue;
         }
         if inner.is_empty() {
-            drift_core::fetch::get_file(url, &dest)?;
+            match drift_core::fetch::get_file(url, &dest) {
+                Err(_) if have => continue, // offline, or in use: the one we have
+                r => r?,
+            }
         } else {
             let zip = dir.join(format!("{name}.zip"));
             drift_core::fetch::get_file(url, &zip)?;
@@ -156,6 +185,12 @@ pub fn progress_line(line: &str) -> Option<(u64, u64, f64)> {
 
 impl Videos {
     pub fn new(tools: PathBuf, proxy: EventLoopProxy<UserEvent>) -> Self {
+        // Left by a run that ended mid-video (its rows aren't kept). A day old: its yt-dlp may still be finishing.
+        for e in std::fs::read_dir(tools.join("parts")).into_iter().flatten().flatten() {
+            if older_than(&e.path(), Duration::from_secs(24 * 3600)) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
         Videos { jobs: Vec::new(), tools, proxy, next: 0 }
     }
 
@@ -193,33 +228,49 @@ impl Videos {
             p: Arc::new(Mutex::new(Progress { name: "Video".into(), status: "running", ..Default::default() })),
             child: Default::default(),
             stop: Default::default(),
+            cancelled: Default::default(),
+            parts: self.tools.join("parts").join(uuid::Uuid::new_v4().to_string()),
         };
         self.run(&job);
         self.jobs.insert(0, job);
     }
 
     fn run(&self, j: &Job) {
-        let mut c = ytdlp(&self.tools);
-        let merge = ffmpeg(&self.tools).is_some();
-        c.arg("-f").arg(format(j.height, merge));
-        if merge {
-            c.args(["--merge-output-format", "mp4"]);
-        }
-        c.arg("-P").arg(&j.dir).args(["-o", "%(title).150B.%(ext)s", "--newline", "--progress"])
-            .args(["--progress-template", "download:WP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s"])
-            .args(["--print", "before_dl:TITLE %(title)s", "--print", "after_move:FILE %(filepath)s"])
-            .arg(&j.url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let (p, slot, stop, proxy) = (j.p.clone(), j.child.clone(), j.stop.clone(), self.proxy.clone());
+        let (tools, url, height, dir, parts) = (self.tools.clone(), j.url.clone(), j.height, j.dir.clone(), j.parts.clone());
+        let (p, slot, stop, cancelled, proxy) = (j.p.clone(), j.child.clone(), j.stop.clone(), j.cancelled.clone(), self.proxy.clone());
         std::thread::spawn(move || {
+            if let Err(e) = ensure_tools(&tools) {
+                return fail(&p, format!("couldn't get the video tools: {e}"), &proxy);
+            }
+            let mut c = ytdlp(&tools);
+            let merge = ffmpeg(&tools).is_some();
+            c.arg("-f").arg(format(height, merge));
+            if merge {
+                c.args(["--merge-output-format", "mp4"]);
+            }
+            let mut temp = std::ffi::OsString::from("temp:");
+            temp.push(&parts);
+            c.arg("-P").arg(&dir).arg("-P").arg(temp).args(["-o", "%(title).150B.%(ext)s", "--newline", "--progress"])
+                .args(["--progress-template", "download:WP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s"])
+                .args(["--print", "before_dl:TITLE %(title)s", "--print", "after_move:FILE %(filepath)s"])
+                .arg(&url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut c, 0); // for `kill_tree`
             let mut child = match c.spawn() {
                 Ok(ch) => ch,
                 Err(e) => return fail(&p, e.to_string(), &proxy),
             };
             let (out, err) = (child.stdout.take(), child.stderr.take());
-            *slot.lock().unwrap() = Some(child);
+            {
+                let mut slot = slot.lock().unwrap();
+                if stop.load(Ordering::Relaxed) {
+                    kill_tree(&mut child); // paused or cancelled while it was starting
+                }
+                *slot = Some(child);
+            }
             let errs = std::thread::spawn(move || err.and_then(|e| BufReader::new(e).lines().map_while(Result::ok).filter(|l| l.starts_with("ERROR")).last()));
             for line in out.map(|o| BufReader::new(o).lines().map_while(Result::ok)).into_iter().flatten() {
                 let mut g = p.lock().unwrap();
@@ -231,8 +282,12 @@ impl Videos {
                     g.path = Some(PathBuf::from(f));
                 }
             }
+            // Its output has ended, so everything it started has too.
             let ok = slot.lock().unwrap().take().and_then(|mut ch| ch.wait().ok()).is_some_and(|s| s.success());
             let last = errs.join().ok().flatten();
+            if ok || cancelled.load(Ordering::Relaxed) {
+                let _ = std::fs::remove_dir_all(&parts);
+            }
             let mut g = p.lock().unwrap();
             g.speed = 0.0;
             if ok {
@@ -257,7 +312,7 @@ impl Videos {
         if let Some(j) = self.job(id) {
             j.stop.store(true, Ordering::Relaxed);
             if let Some(ch) = j.child.lock().unwrap().as_mut() {
-                let _ = ch.kill();
+                kill_tree(ch);
             }
         }
     }
@@ -275,6 +330,12 @@ impl Videos {
     }
 
     pub fn remove(&mut self, id: DownloadId) {
+        if let Some(j) = self.job(id) {
+            j.cancelled.store(true, Ordering::Relaxed);
+            if j.p.lock().unwrap().status != "running" {
+                let _ = std::fs::remove_dir_all(&j.parts); // else its thread does, once yt-dlp has ended
+            }
+        }
         self.pause(id);
         self.jobs.retain(|j| j.id != id);
     }
