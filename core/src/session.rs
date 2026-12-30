@@ -276,6 +276,10 @@ pub fn address_to_url(input: &str) -> Option<String> {
     url::Url::parse_with_params("https://www.google.com/search", &[("q", t), ("hl", "en")]).ok().map(|u| u.to_string())
 }
 
+fn is_search(url: &str) -> bool {
+    url.starts_with("https://www.google.com/search?")
+}
+
 /// After removing index `i` from a list now of length `len`: right neighbour, else left, else none.
 fn neighbour(i: usize, len: usize) -> Option<usize> {
     if len == 0 { None } else { Some(i.min(len - 1)) }
@@ -466,10 +470,22 @@ impl Session {
     }
 
     /// A new pad from what was typed: a site, or words, which become a Google search.
+    /// Searches share one pad, and a new one takes the place of results nobody has clicked through yet.
     pub fn add_pad(&mut self, url: &str) -> Option<PadId> {
         let url = address_to_url(url)?;
+        self.home = false;
+        if is_search(&url) {
+            if let Some(p) = self.pads.iter_mut().find(|p| is_search(&p.home_url) && p.pinned_tabs.is_empty()) {
+                let tab = new_tab_at(url);
+                p.tabs.retain(|t| !is_search(&t.url) || t.pinned || t.label.is_some() || t.group.is_some());
+                p.selected_tab = Some(tab.id);
+                p.tabs.push(tab);
+                self.selected_pad = Some(p.id);
+                return self.selected_pad;
+            }
+        }
         let host = url::Url::parse(&url).ok()?.host_str()?.to_string();
-        let name = host.strip_prefix("www.").unwrap_or(&host).to_string();
+        let name = if is_search(&url) { "Search" } else { host.strip_prefix("www.").unwrap_or(&host) }.to_string();
         let tab = new_tab_at(url.clone());
         let pad = Pad {
             id: uuid::Uuid::new_v4(),
@@ -1295,7 +1311,23 @@ mod tests {
         let mut s = Session::default();
         s.add_pad("cheap flights dubai").unwrap();
         assert_eq!(s.pads[0].tabs[0].url, "https://www.google.com/search?q=cheap+flights+dubai&hl=en");
-        assert_eq!(s.pads[0].name, "google.com");
+        assert_eq!(s.pads[0].name, "Search");
+    }
+
+    #[test]
+    fn searches_share_one_pad_and_leave_home() {
+        let mut s = Session { home: true, ..Default::default() };
+        let p = s.add_pad("cheap flights").unwrap();
+        assert!(!s.home);
+        s.add_pad("example.com").unwrap();
+        assert_eq!(s.add_pad("hotels"), Some(p));
+        assert_eq!((s.pads.len(), s.pads[0].tabs.len(), s.selected_pad), (2, 1, Some(p)));
+        assert_eq!(s.pads[0].selected_tab, Some(s.pads[0].tabs[0].id));
+        s.pads[0].tabs[0].url = "https://hotel.com/".into(); // a result was opened: it stays
+        s.add_pad("weather");
+        assert_eq!(s.pads[0].tabs.len(), 2);
+        s.pin_pad(p, true); // a pinned pad's tabs are its own
+        assert_ne!(s.add_pad("news"), Some(p));
     }
 
     #[test]

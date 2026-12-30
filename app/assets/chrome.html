@@ -13,11 +13,16 @@
     --strip:56px; --bar:44px; color-scheme:dark; }
   /* --t: how solid the panel's layer is, from the See-through setting. */
   body.glass { --bg:rgba(0,0,0,var(--t)); --bg2:rgba(18,18,18,calc(var(--t) * .7 + .12)); }
+  /* The clearer the panel, the closer small text gets to full strength; --k is how far, from setSee (menus are solid). */
+  body.glass { --dim:color-mix(in srgb, #fff var(--k), #b8b8b8); --count:color-mix(in srgb, #ffd9a0 var(--k), var(--hot)); }
+  body.glass .menu { --dim:#b8b8b8; }
   /* The app's theme setting reaches here as the webview's preferred color scheme. */
   @media (prefers-color-scheme: light) {
     :root { --bg:#f3f3f3; --bg2:#fff; --fg:#1a1a1a; --dim:#5f5f5f; --acc:#1f1f1f; --onacc:#fff; --surf:#e4e4e4; --surf2:#d8d8d8; --line:#cfcfcf; --card:#fff; --card2:#f0f0f0;
       --menu:#fff; --input:#fff; --well:#0000001a; --hpad:#ececec; --hph:#5f5f5f; --glyph:#333; --selfg:#fff; --off:#8a8a8a; --hot:#a85a00; --hotfg:#fff; --shadow:#0003; color-scheme:light; }
-    body.glass { --bg:rgba(246,246,246,var(--t)); --bg2:rgba(255,255,255,calc(var(--t) * .7 + .12)); }
+    body.glass { --bg:rgba(246,246,246,var(--t)); --bg2:rgba(255,255,255,calc(var(--t) * .7 + .12)); --dim:color-mix(in srgb, #111 var(--k), #505050); --count:color-mix(in srgb, #512b00 var(--k), #8a4900); }
+    body.glass .menu { --dim:#5f5f5f; }
+    .hfind input { background:#ffffffb8 !important; }
   }
   .menu .chk::before { content:"✓ "; }
   .menu hr { border:0; border-top:1px solid var(--surf2); margin:4px 2px; }
@@ -80,7 +85,7 @@
   /* A name too long for its row fades out before the number, and rolls by like a tab's name while the pointer is on the row. */
   .hnt > *, .hpn { display:block; overflow:hidden; white-space:nowrap; -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); }
   .hsplit { display:flex; align-items:center; justify-content:space-between; gap:8px; } .hacc { color:var(--acc); }
-  .spark { display:block; width:100%; height:44px; margin-top:8px; } .spark polyline { fill:none; stroke:#e0a96d; stroke-width:2; vector-effect:non-scaling-stroke; }
+  .spark { display:block; width:100%; height:44px; margin-top:8px; } .spark polyline { fill:none; stroke:var(--fg); stroke-width:2; vector-effect:non-scaling-stroke; }
   .hdl { margin-top:10px; font-size:12px; } .hdlname span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .hdl .bar { height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-top:5px; } .hdl .bar i { display:block; height:100%; background:var(--acc); }
   .hall { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin-top:6px; }
@@ -90,7 +95,7 @@
   .hfav:hover { background:var(--card2); color:var(--fg); }
   .hfav span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .hfav .x { position:absolute; top:1px; right:3px; display:none; background:none; border:0; color:var(--dim); cursor:pointer; font-size:13px; padding:0 3px; }
-  .hfav:hover .x { display:block; } .hfav .x:hover { color:var(--fg); }
+  .hfav:is(:hover, :focus-within) .x { display:block; } .hfav .x:hover { color:var(--fg); }
   .hfav input { width:100%; box-sizing:border-box; font-size:11px; }
   .hp { display:flex; align-items:center; gap:10px; padding:10px 12px; cursor:pointer; } .hp:hover { background:var(--card2); }
   .hpn { flex:1; min-width:0; } .hp .badge { position:static; }
@@ -201,8 +206,7 @@
   #gearmenu .shead { grid-column:1 / -1; }
   .snav { display:flex; flex-direction:column; gap:2px; overflow-y:auto; }
   .snav button { position:relative; } .snav button.on { background:color-mix(in srgb, var(--fg) 10%, transparent); }
-  /* The chosen section, as in each system's own settings: a bar beside it on Windows, a sidebar panel on the Mac. */
-  :root:not(.mac) .snav button.on::before { content:""; position:absolute; left:0; top:9px; bottom:9px; width:3px; border-radius:2px; background:var(--acc); }
+  /* The Mac's settings list sections in a sidebar panel. */
   .mac .snav { background:color-mix(in srgb, var(--fg) 5%, transparent); border-radius:14px; padding:6px; } .mac .snav button.on { background:color-mix(in srgb, var(--fg) 14%, transparent); }
   .setcard, .spane > [role=switch] { background:color-mix(in srgb, var(--fg) 4%, transparent); border:1px solid color-mix(in srgb, var(--fg) 6%, transparent); border-radius:var(--r2); padding:4px; margin:0 0 8px; }
   .mac .setcard, .mac .spane > [role=switch] { border:0; border-radius:14px; background:color-mix(in srgb, var(--fg) 5%, transparent); }
@@ -218,6 +222,7 @@
   .pvin, .pvout { max-width:70%; padding:6px 10px; border-radius:var(--r); }
   .pvin { background:var(--pv-theirs); color:var(--fg); align-self:flex-start; } .pvout { background:var(--pv-mine); color:var(--fg); align-self:flex-end; }
   .crow { display:flex; align-items:center; justify-content:space-between; padding:4px 10px; }
+  .menu #resetcolors { width:auto; margin:4px 10px 8px; padding:5px 10px; background:color-mix(in srgb, var(--fg) 12%, transparent); }
   .menu .crow input { width:34px; height:22px; padding:0; border:1px solid var(--line); border-radius:var(--r2); background:none; cursor:pointer; }
   .menu input[type=range] { margin:0; background:none; border:0; padding:4px 10px; accent-color:var(--acc); }
   #vidmenu { width:260px; } #vidmenu .lbl { white-space:normal; overflow-wrap:anywhere; }
@@ -252,7 +257,7 @@
   .menu #spots button.on { background:var(--acc); }
   /* One dock (Edgar's pick 2026-12-27): no side strip. #strip lies along the bottom as the dock, with the open pad's
      tabs inside it in place of that pad's icon; #bar is a slim top line with the page's name. Heights as layout.rs. */
-  #more, #dtitle { display:none; }
+  #more, #dtitle, #rest { display:none; }
   body.dock #more { display:flex; } body.dock #dl, body.dock #gear, body.dock #bell, body.dock #bar #tabs { display:none; }
   body.dock { --strip:0px; --bar:36px; }
   body.dock .badge { background:var(--hot); color:var(--hotfg); } body.dock .hdot { background:var(--hot); }
@@ -273,6 +278,9 @@
   body.dock #strip .pad, body.dock #strip .tab, body.dock #strip .icon { width:40px !important; height:40px; min-width:40px; max-width:40px !important; flex:none !important; padding:0; justify-content:center;
     border:0; border-radius:13px; background:none; box-shadow:none; position:relative; color:var(--glyph); transform-origin:50% 100%; transition:transform .12s ease-out, margin .12s ease-out; }
   body.dock #strip .icon { width:32px !important; min-width:32px; }
+  body.dock #strip.cut #rest { display:flex; font-weight:600; } #pads .cut { display:none !important; }
+  #restmenu { min-width:220px; max-height:70vh; overflow-y:auto; } #restmenu button { display:flex; } #restmenu .dic { background:none; text-transform:uppercase; }
+  #restmenu b { flex:1; min-width:0; font-weight:550; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   body.dock #strip .pad:hover, body.dock #strip .tab:hover, body.dock #strip .icon:hover { background:color-mix(in srgb, var(--fg) 12%, transparent); }
   body.dock #strip .pad.sel, body.dock #strip .tab.sel { background:var(--fg); --glyph:var(--selfg); color:var(--glyph); }
   body.dock #strip .tab.pane:not(.sel) { box-shadow:inset 0 0 0 1.5px var(--dim); }
@@ -297,13 +305,17 @@
   .hdock .hn { margin:0; padding:11px 0; gap:14px; width:100%; text-align:left; border-bottom:1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
   .hdock .hn:hover { background:color-mix(in srgb, var(--fg) 5%, transparent); }
   .hdock .hn .dic { background:none; } .hdock .hn .glyph { width:80%; height:80%; } .hdock .hnt b { font-weight:550; }
-  .hcount { font-size:16.5px; font-weight:600; color:var(--hot); }
+  .hcount { font-size:16.5px; font-weight:600; color:var(--count, var(--hot)); } .menu .hcount { color:var(--hot); }
   .hdock .hcard { background:none; padding:0; margin-top:20px; } .hdock .hcard .lbl { font-size:14px; font-weight:600; letter-spacing:0; text-transform:none; color:var(--fg); margin-bottom:10px; }
   .hdock .hfavs { margin:0; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:8px; } .hdock .hfav { background:color-mix(in srgb, var(--fg) 6%, transparent); border-radius:14px; padding:13px 4px 11px; font-size:12px; }
   .hdock .hfav .dic { background:none; }
+  .hdock > .hsplit { flex-wrap:wrap; margin-top:20px; } .hdock > .hsplit:first-child { margin-top:0; } .hdock .hcard.hsplit { flex-wrap:nowrap; padding-bottom:16px; }
+  .hdock .dl { padding:12px 0; border-top-color:color-mix(in srgb, var(--fg) 10%, transparent); } .hdock .dl .acts { margin-top:8px; }
+  .hdock .dladd input { background:var(--well); border-color:color-mix(in srgb, var(--fg) 14%, transparent); } .hdock :is(.btn, .chips button, .dl .acts button):not(.pri, .on) { background:color-mix(in srgb, var(--fg) 12%, transparent); }
   .hfind { flex:none; margin:auto 0 0; padding-top:18px; } .hfind input { width:100%; height:46px; border:1px solid transparent; border-radius:14px; background:var(--well); color:var(--fg); padding:0 16px; font:inherit; font-size:14px; outline:none; user-select:text; }
   .hfind input::placeholder { color:var(--dim); } .hfind input:focus { border-color:var(--acc); }
-  body.dock button:focus-visible, body.dock .tab:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  body :is(button, .tab, .hfav, [type=range], [type=color]):focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  body .hfind input:focus, body .dladd input:focus { outline:2px solid var(--acc); outline-offset:-1px; } .menu input:focus { border-color:var(--acc); }
   @media (prefers-reduced-motion: reduce) { body.dock #strip * { transition:none !important; } }
   /* On/off settings are switches, one-of-a-few settings a row of buttons. */
   .spane button:is(#login, #coloricons, #vtabs, #dockset, #cpill, #ppill) { display:flex; align-items:center; gap:12px; padding:9px 10px; }
@@ -326,11 +338,10 @@
   .mac body.dock .cap { display:flex; flex:none; height:28px; padding:0 2px; border-radius:14px; background:color-mix(in srgb, var(--fg) 8%, transparent); box-shadow:inset 0 0 0 .5px color-mix(in srgb, var(--fg) 14%, transparent); }
   .mac body.dock .cap .icon { border-radius:14px; } .mac body.dock .cap .icon[style*="hidden"] { display:none !important; }
   .mac body.dock .cap:not(:has(> .icon:not([style*="hidden"], [style*="none"]))) { visibility:hidden; }
-  /* The Windows dock: the open app like the taskbar's, a quiet tile with a short line under it. */
+  /* The Windows dock: the open app is a quiet tile (Edgar, 2026-12-30: no line under it). */
   :root:not(.mac) body.dock #strip { border-radius:var(--r); } :root:not(.mac) body.dock #tabs { border-radius:6px; }
   :root:not(.mac) body.dock #strip :is(.pad, .tab, .icon) { border-radius:var(--r2); }
-  :root:not(.mac) body.dock #strip :is(.pad, .tab).sel { background:color-mix(in srgb, var(--fg) 10%, transparent); --selfg:var(--fg); }
-  :root:not(.mac) body.dock #strip :is(.pad, .tab).sel::after { content:""; position:absolute; left:12px; right:12px; bottom:1px; height:3px; border-radius:2px; background:var(--acc); }
+  :root:not(.mac) body.dock #strip :is(.pad, .tab).sel { background:color-mix(in srgb, var(--fg) 20%, transparent); --selfg:var(--fg); }
   :root:not(.mac) .hfind input { height:40px; border-radius:var(--r2); border-color:color-mix(in srgb, var(--fg) 9%, transparent); border-bottom-color:color-mix(in srgb, var(--fg) 54%, transparent); }
   :root:not(.mac) .hdock .hfav { border-radius:var(--r); }
   /* Menu rows with an icon; the risky one last and red. */
@@ -353,6 +364,7 @@
 <div id="strip">
   <button class="pad" id="home" title="Home: every pad's tabs"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button>
   <div id="pads"></div>
+  <button class="icon" id="rest"></button>
   <button class="icon" id="add" title="Add pad"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="icon" id="dl" title="Downloads"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
   <button class="icon" id="stay" title="Stay open"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
@@ -400,12 +412,12 @@
   <div class="setcard"><div class="lbl">Theme</div><div id="themes"></div></div>
   <div class="setcard" id="seeset"><div class="lbl sends"><label for="see">See-through</label><span id="seename"></span></div>
     <input type="range" id="see" min="0" step="5"><div class="lbl sends"><span>Solid</span><span>Clear</span></div></div>
-  <div class="setcard"><button id="coloricons"><span>Colored icons<small>Sites keep their own colors</small></span></button></div>
-  <div class="ssec">Colors</div>
+  <div class="setcard"><div class="lbl">Colors</div>
   <label class="crow">Accent<input type="color" data-c="accent"></label>
   <label class="crow">My chat bubbles<input type="color" data-c="mine"></label>
   <label class="crow">Their chat bubbles<input type="color" data-c="theirs"></label>
-  <button id="resetcolors">Reset colors</button>
+  <button id="resetcolors" class="btn">Reset colors</button></div>
+  <div class="setcard"><button id="coloricons"><span>Colored icons<small>Sites keep their own colors</small></span></button></div>
   <div class="ssec">Tabs</div>
   <button id="vtabs"><span>Vertical tabs<small>Tabs listed down the side, with their names</small></span></button>
   <button id="dockset"><span>One dock<small>Pads and tabs share the bar at the bottom</small></span></button>
@@ -413,7 +425,7 @@
   <button id="ppill"><span>Other pads' tabs in a pill at the bottom</span></button>
   <div class="ssec">Sync</div>
   <button id="sync">Sync with my other computers…</button>
-  <div class="lbl" id="devlbl">This computer's name (Enter to save)</div>
+  <div class="lbl" id="devlbl">This computer's name</div>
   <input id="devname" placeholder="e.g. MacBook" spellcheck="false" aria-label="This computer's name" maxlength="40">
   <div class="lbl" id="devlist"></div>
   <button id="nosync">Stop syncing</button>
@@ -424,6 +436,7 @@
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div><hr><button id="dlpage">All downloads…</button></div>
 <div class="menu" id="padmenu"><input id="padname" placeholder="Pad name" spellcheck="false" aria-label="Pad name"><button id="pinpad" class="mi" style="--i:var(--i-pin)">Pin pad</button><hr><button id="rmpad" class="mi risk" style="--i:var(--i-bin)">Remove pad</button></div>
 <div class="menu" id="moremenu"><button id="mbell">Notifications for this pad</button><button id="mdl">Downloads</button><button id="mgear">Settings</button></div>
+<div class="menu" id="restmenu"></div>
 <div class="menu" id="tip"></div>
 <div id="dividers"></div>
 <div class="menu" id="vidmenu"></div>
@@ -483,7 +496,8 @@
     if (at !== menuAt) { menuAt = at; window.ipc.postMessage(`{"menu":${at}}`); }
     if (r) requestAnimationFrame(setMenu);
   };
-  function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); setMenu(); }
+  // Leaving a name box saves it, also when the menu closes around it (the blur fires its change event).
+  function closeMenus() { if (document.activeElement?.closest(".menu.open input")) document.activeElement.blur(); document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); setMenu(); }
   window.closeMenus = closeMenus; // a click on the page
   function openMenu(m, anchor) {
     closeMenus();
@@ -501,8 +515,12 @@
     m.style.left = Math.max(4, x) + "px";
     m.style.top = Math.min(innerHeight - h - 4, r.top) + "px";
   }
-  addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl,#grab,#more")) closeMenus(); });
-  addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
+  addEventListener("mousedown", e => { if (!e.target.closest(".menu") && !e.target.closest("#add,#gear,#dl,#grab,#more,#rest")) closeMenus(); });
+  addEventListener("keydown", e => { if (e.key !== "Escape") return; const n = NAMES[e.target.id]; if (n) e.target.value = n.was; closeMenus(); });
+  // The boxes that name things: Enter or clicking away saves, Escape doesn't.
+  const NAMES = {};
+  const nameBox = (id, save) => { const i = $(id), n = NAMES[id] = { was: "" }; i.addEventListener("focus", () => n.was = i.value);
+    i.onkeydown = e => { if (e.key === "Enter") id === "devname" ? i.blur() : closeMenus(); }; i.onblur = () => { if (i.value !== n.was) { n.was = i.value; save(i.value); } }; };
 
   // Icons included (Simple Icons, CC0): fetching them would tell these sites each time the box opens. No icon here: it is in GLYPHS.
   const SITES = [
@@ -663,9 +681,7 @@
     const p = S.pads.find(p => p.id === menuPad), b = $("rmpad");
     if (p && p.tabs.length > 1 && !b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = `Close ${p.tabs.length} tabs and remove?`; return; }
     if (menuPad) send({ cmd: "remove_pad", pad: menuPad }); closeMenus(); };
-  $("padname").onkeydown = e => {
-    if (e.key === "Enter" && menuPad && $("padname").value.trim()) { send({ cmd: "rename_pad", pad: menuPad, name: $("padname").value }); closeMenus(); $("padname").blur(); }
-  };
+  nameBox("padname", name => { if (menuPad && name.trim()) send({ cmd: "rename_pad", pad: menuPad, name }); });
 
   // Clicking a tab opens its address bar: a box dropped below the tab, floating over the page
   // (a small view of its own, since the page view sits above this one). Vertical tabs use the top bar.
@@ -775,8 +791,11 @@
   const glyph = url => { try { const h = appHost(url); const g = GLYPHS.find(([re]) => re.test(h)); return g ? g[1] : null; } catch (e) { return null; } };
   const glyphEl = (d, cls) => { const e = document.createElement("span"); e.className = cls;
     const brand = (GLYPHS.find(g => g[1] === d) || [])[2]; if (brand) e.style.setProperty("--brand", brand); e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`; return e; };
+  // Boxes that hold a button of their own can't be buttons: Tab, Enter and Space work on them all the same.
+  const pressable = e => { e.tabIndex = 0; e.setAttribute("role", "button"); e.onkeydown = k => { if (k.target === e && (k.key === "Enter" || k.key === " ")) { k.preventDefault(); e.click(); } }; };
   function tabButton(p, t) {
     const b = document.createElement("div");
+    pressable(b);
     b.className = "tab" + (t.id === p.selected_tab ? " sel" : p.panes.includes(t.id) ? " pane" : "");
     b.title = t.url;
     const label = document.createElement("span");
@@ -970,9 +989,7 @@
     $("ungroup").style.display = t.group ? "block" : "none";
     $("newgroup").value = "";
   }
-  $("tabname").onkeydown = e => {
-    if (e.key === "Enter" && menuTab) { send({ cmd: "rename_tab", tab: menuTab.id, name: $("tabname").value }); closeMenus(); $("tabname").blur(); }
-  };
+  nameBox("tabname", name => { if (menuTab) send({ cmd: "rename_tab", tab: menuTab.id, name }); });
   $("closetab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "close_tab", pad: p.id, tab: menuTab.id }); closeMenus(); };
   $("pintab").onclick = () => { const p = cur(); if (p && menuTab) send({ cmd: "pin_tab", pad: p.id, tab: menuTab.id, on: !menuTab.pinned }); closeMenus(); };
   $("home").onclick = () => send({ cmd: "home" });
@@ -1010,7 +1027,7 @@
     favs.append(el("div", "lbl", "Favorites"), grid);
     const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
     for (const u of S.favorites || []) {
-      const h = hostOf(u), t = el("div", "hfav"); t.title = u;
+      const h = hostOf(u), t = el("div", "hfav"); t.title = u; pressable(t);
       t.onclick = () => {
         const p = S.pads.find(p => p.tabs.some(x => hostOf(x.url) === h));
         send(p ? { cmd: "select_pad", pad: p.id } : { cmd: "add_pad", url: u });
@@ -1021,7 +1038,7 @@
       x.onclick = e => { e.stopPropagation(); send({ cmd: "remove_favorite", url: u }); };
       t.append(ic, el("span", "", h), x); grid.append(t);
     }
-    const add = el("div", "hfav"); add.title = "Add a favorite";
+    const add = el("div", "hfav"); add.title = "Add a favorite"; pressable(add);
     const plus = el("div", "dic", "+"); plus.style.width = plus.style.height = "28px";
     add.append(plus, el("span", "", "Add"));
     add.onclick = () => {
@@ -1129,7 +1146,7 @@
     const p = cur(), g = $("newgroup").value.trim();
     if (e.key === "Enter" && g && p && menuTab) { send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: g }); closeMenus(); $("newgroup").blur(); }
   };
-  const setSee = n => { document.documentElement.style.setProperty("--t", 1 - n / 100); $("seename").textContent = n + "%"; };
+  const setSee = n => { document.documentElement.style.setProperty("--t", 1 - n / 100); document.documentElement.style.setProperty("--k", Math.max(0, Math.min(100, (n - 35) * 3.33)) + "%"); $("seename").textContent = n + "%"; };
   $("see").oninput = () => { setSee(+$("see").value); send({ cmd: "set_see_through", percent: +$("see").value }); };
   $("coloricons").onclick = () => send({ cmd: "set_color_icons", on: !S.color_icons });
   $("login").onclick = () => send({ cmd: "set_open_at_login", on: !S.open_at_login });
@@ -1167,15 +1184,15 @@
       if (d.status === "paused" || d.status === "failed") act("Resume", "download_resume");
       if (d.status === "done") { act("Open", "download_open"); act("Show in folder", "download_show"); }
       act(d.status === "done" ? "Remove from list" : "Cancel", "download_remove");
-      row.append(nm, bar, info, acts);
+      row.append(nm, ...(d.status === "done" ? [] : [bar]), info, acts); // a full bar says nothing
       return row;
   }
   // Downloads page: add a link, magnet or .torrent file; the list with filters; the folder.
   let dlFilter = "all";
   function renderDlPage() {
-    const col = el("div", "hcol dlpage");
+    const col = el("div", (docked() ? "hdock" : "hcol") + " dlpage");
     const keep = document.activeElement && document.activeElement.id === "dlurl" ? document.activeElement.value : "";
-    const top = el("div", "hsplit"); top.append(el("h2", "", "Downloads"));
+    const top = el("div", "hsplit"); top.append(el(docked() ? "h1" : "h2", "", "Downloads"));
     const running = DL.filter(d => d.status === "running");
     if (running.length) top.append(el("b", "hacc", size(running.reduce((n, d) => n + (d.speed || 0), 0)) + "/s"));
     col.append(top);
@@ -1240,6 +1257,38 @@
   $("mgear").onclick = () => $("gear").click();
   $("dname").onclick = () => editActiveAddress();
   $("dclose").onclick = () => { const p = cur(); if (p && p.selected_tab) send({ cmd: "close_tab", pad: p.id, tab: p.selected_tab }); };
+  // Pads that don't fit the dock go behind a "+3" button, last ones first. The open pad always shows; if its
+  // tabs alone are too many, the row scrolls.
+  let cutPads = [];
+  function fitDock() {
+    const box = $("pads"), strip = $("strip"), tooWide = () => box.scrollWidth > box.clientWidth + 1;
+    box.classList.remove("over"); strip.classList.remove("cut"); [...box.children].forEach(c => c.classList.remove("cut")); cutPads = [];
+    if (!docked()) return;
+    for (let i = S.pads.length - 1; i >= 0 && tooWide(); i--) {
+      if (box.children[i] === TABS || box.children[i].classList.contains("sel")) continue;
+      strip.classList.add("cut"); box.children[i].classList.add("cut"); cutPads.unshift(S.pads[i]);
+    }
+    box.classList.toggle("over", tooWide());
+    if (!cutPads.length) return;
+    const n = cutPads.reduce((a, p) => a + (p.unread || 0), 0), b = $("rest");
+    b.replaceChildren("+" + cutPads.length); if (n) b.append(el("span", "badge", n > 99 ? "99+" : n));
+    b.title = `${cutPads.length} more ${cutPads.length === 1 ? "pad" : "pads"}` + (n ? `, ${n} unread` : ""); b.setAttribute("aria-label", b.title);
+  }
+  addEventListener("resize", () => { if (docked()) fitDock(); });
+  $("pads").addEventListener("wheel", e => { if (!e.deltaX && $("pads").classList.contains("over")) $("pads").scrollLeft += e.deltaY; }, { passive: true });
+  $("rest").onclick = () => {
+    if ($("restmenu").classList.contains("open")) return closeMenus();
+    $("restmenu").replaceChildren(...cutPads.map(p => {
+      const r = el("button", "hp"), ic = el("div", "dic"); ic.style.width = ic.style.height = "26px";
+      ic.append(padButton(p, 0).firstChild); // the icon the dock would show
+      r.append(ic, el("b", "", p.name));
+      if (p.unread) r.append(el("span", "hcount", p.unread > 99 ? "99+" : p.unread));
+      r.onclick = () => { closeMenus(); send({ cmd: "select_pad", pad: p.id }); };
+      r.oncontextmenu = e => { e.preventDefault(); openPadMenu(p, $("rest")); };
+      return r;
+    }));
+    openMenu($("restmenu"), $("rest"));
+  };
   // The open pad's own icon gives way to its tabs, so its menu is reached from theirs.
   $("padopts").onclick = () => { const p = cur(); if (p) openPadMenu(p, $("tabs")); };
   // Same buttons, other places: with the dock, Stay and Tuck sit in the top line and the tabs in the dock.
@@ -1250,7 +1299,7 @@
   FOLD.onclick = () => send({ cmd: "set_tabs_collapsed", on: !S.tabs_collapsed });
   $("sync").onclick = () => send({ cmd: "choose_sync_folder" });
   $("nosync").onclick = () => send({ cmd: "stop_sync" });
-  $("devname").onkeydown = e => { if (e.key === "Enter" && $("devname").value.trim()) { send({ cmd: "set_device_name", name: $("devname").value }); $("devname").blur(); } };
+  nameBox("devname", name => { if (name.trim()) send({ cmd: "set_device_name", name }); });
   $("cpill").onclick = () => send({ cmd: "set_comms_pill", on: !S.comms_pill });
   $("ppill").onclick = () => send({ cmd: "set_pads_pill", on: !S.pads_pill });
   $("vtabs").onclick = () => send({ cmd: "set_vertical_tabs", on: !S.vertical_tabs });
@@ -1318,8 +1367,7 @@
       $("dname").textContent = t ? appName(t) : open ? p.name : "";
       $("dtitle").style.visibility = t ? "visible" : "hidden";
       $("dclose").style.display = t && !t.pinned && !(p.locked || []).includes(t.id) ? "" : "none";
-      $("pads").classList.remove("over");
-      $("pads").classList.toggle("over", $("pads").scrollWidth > $("pads").clientWidth + 1);
+      fitDock();
     }
     // The open tab gets the room the other tabs' icons don't need.
     // The pill is 1.44x, or less in a panel too narrow for it at that size.
@@ -1360,7 +1408,7 @@
     if (document.activeElement !== $("addr")) $("addr").value = S.vertical_tabs && t ? t.url : "";
     $("shield").classList.toggle("on", !!(p && p.shields));
     $("bell").classList.toggle("on", !!(p && p.notifications));
-    for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p && !S.home && !(p.pdf && id !== "reload") ? "visible" : "hidden";
+    for (const id of ["back", "fwd", "reload", "newtab", "shield", "bell"]) $(id).style.visibility = p && !S.home && (t || id === "newtab") && !(p.pdf && id !== "reload") ? "visible" : "hidden";
     $("openout").style.display = t && !S.home && /^https?:/.test(t.url) ? "flex" : "none";
     const split = !!(p && !S.home && p.panes.length > 1);
     $("splitdir").style.display = $("splitx").style.display = split ? "flex" : "none";
@@ -1376,7 +1424,7 @@
     if (S.home && S.home_view === "downloads") renderDlPage();
     else if (S.home) renderHome();
     else if (dash) renderDashboard(p);
-    else $("empty").textContent = !S.pads.length ? "Press + to add a site." : p ? "No tabs open. Press + in the tab bar." : "Pick a pad.";
+    else $("empty").textContent = !S.pads.length ? "Press + to add a site." : p ? docked() ? "No tabs open. Press + at the top for a new one." : "No tabs open. Press + in the tab bar." : "Pick a pad.";
   };
 })();
 // The pill magnifies like the Mac Dock (Edgar): the button under the pointer grows to 1.4x, its neighbours
@@ -1404,7 +1452,7 @@
 // The dock grows the same way. Margins make the room, so the tabs' background widens with them; distances
 // are measured from where the icons rest, or they would chase the pointer.
 (() => {
-  const dock = document.getElementById("strip"), on = () => document.body.classList.contains("dock") && !dock.querySelector("#pads.over");
+  const dock = document.getElementById("strip"), on = () => document.body.classList.contains("dock") && !dock.querySelector("#pads.over") && !dock.classList.contains("cut"); // a full dock has no room to grow
   const all = () => [...dock.querySelectorAll(".pad, .tab, .icon")].filter(el => el.offsetWidth);
   let items = [], rest = [];
   const reset = () => { for (const el of all()) el.style.transform = el.style.margin = ""; items = []; };
