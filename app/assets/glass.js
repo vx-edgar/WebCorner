@@ -132,7 +132,9 @@
         if (cs.backgroundImage.startsWith("url(")) e.style.setProperty("background-image", "none", "important");
       }
       // Also thin bars made see-through by the app's glassed variables (a file viewer's top bar).
-      for (const e of stack) if (big(e, W, H) || !solid(getComputedStyle(e).backgroundColor)) seeThrough.add(e);
+      // Not inside WhatsApp's chat list: it is solid already, and only the rows under a check point
+      // turned solid, which covered the open chat's highlight on some chats and not on others.
+      for (const e of stack) if (!e.closest("#side") && (big(e, W, H) || !solid(getComputedStyle(e).backgroundColor))) seeThrough.add(e);
     }
     // A see-through panel over other content (WhatsApp's Status, Channels or Communities pane sliding
     // over the chat list) shows that content through it. Found by layout, not hit-testing: a big
