@@ -245,8 +245,8 @@
   #dl.on { color:var(--acc); } #dl.sel { background:var(--surf); border-radius:var(--r2); }
   /* Settings sections: a small heading over a hairline. */
   .menu .ssec { margin:10px 2px 2px; padding:8px 8px 2px; border-top:1px solid var(--surf2); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--acc); }
-  .hupd { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; }
-  .hupd button { width:auto; padding:5px 10px; border-radius:8px; background:var(--surf2); }
+  .hupd { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; }
+  .hupd button { width:auto; white-space:nowrap; padding:5px 10px; border-radius:8px; background:var(--surf2); }
   .menu .lbl { color:var(--dim); padding:6px 10px 2px; font-size:12px; }
   /* The screens as they stand on the desk, like the system's display settings. */
   #screens { position:relative; margin:4px 6px 6px; }
@@ -319,12 +319,12 @@
   body .hfind input:focus, body .dladd input:focus { outline:2px solid var(--acc); outline-offset:-1px; } .menu input:focus { border-color:var(--acc); }
   @media (prefers-reduced-motion: reduce) { body.dock #strip * { transition:none !important; } }
   /* On/off settings are switches, one-of-a-few settings a row of buttons. */
-  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill) { display:flex; align-items:center; gap:12px; padding:9px 10px; }
-  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill) > span { flex:1; }
+  .spane button:is(#login, #detach, #beta, #coloricons, #vtabs, #dockset, #cpill, #ppill) { display:flex; align-items:center; gap:12px; padding:9px 10px; }
+  .spane button:is(#login, #detach, #beta, #coloricons, #vtabs, #dockset, #cpill, #ppill) > span { flex:1; }
   .spane button small { display:block; margin-top:2px; font-size:11.5px; line-height:1.3; color:var(--dim); }
-  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill)::before { content:""; order:1; flex:none; width:34px; height:20px; border-radius:10px;
+  .spane button:is(#login, #detach, #beta, #coloricons, #vtabs, #dockset, #cpill, #ppill)::before { content:""; order:1; flex:none; width:34px; height:20px; border-radius:10px;
     background:radial-gradient(circle at 10px 10px, #fff 7px, transparent 7.5px) var(--off); }
-  .spane button:is(#login, #detach, #coloricons, #vtabs, #dockset, #cpill, #ppill).chk::before { content:""; background:radial-gradient(circle at 24px 10px, var(--onacc) 7px, transparent 7.5px) var(--acc); }
+  .spane button:is(#login, #detach, #beta, #coloricons, #vtabs, #dockset, #cpill, #ppill).chk::before { content:""; background:radial-gradient(circle at 24px 10px, var(--onacc) 7px, transparent 7.5px) var(--acc); }
   #themes { display:flex; gap:3px; margin:2px 6px 8px; padding:3px; border-radius:var(--r2); background:var(--surf); }
   #themes button { flex:1; padding:6px 4px; text-align:center; font-size:12.5px; border-radius:calc(var(--r2) - 2px); }
   #themes .chk { background:var(--acc); color:var(--onacc); } #themes .chk::before { content:none; }
@@ -432,7 +432,8 @@
   <div class="lbl" id="devlist"></div>
   <button id="nosync">Stop syncing</button>
   <div class="ssec">About</div>
-  <div class="hupd"></div><hr>
+  <div class="hupd"></div>
+  <button id="beta"><span>Beta versions<small>Get new versions early. They may still have faults</small></span></button><hr>
   <button id="quit">Quit</button>
 </div>
 <div class="menu" id="dlmenu"><div class="lbl" id="dlempty">No downloads yet.</div><div id="dllist"></div><hr><button id="dlpage">All downloads…</button></div>
@@ -619,6 +620,7 @@
   window.openSettings = () => { if (!$("gearmenu").classList.contains("open")) $("gear").click(); };
   $("sclose").onclick = () => closeMenus();
   document.querySelectorAll("[data-edge]").forEach(b => b.onclick = () => send({ cmd: "set_edge", edge: b.dataset.edge }));
+  $("beta").onclick = () => { UPD.state = "checking"; $("upd").style.display = "none"; renderUpd(); send({ cmd: "set_betas", on: !S.betas }); };
   $("detach").onclick = () => send({ cmd: "set_detached", on: !S.detached });
   const isMac = /Mac/.test(navigator.userAgent);
   document.documentElement.classList.toggle("mac", isMac);
@@ -1407,8 +1409,9 @@
     $("coloricons").className = S.color_icons ? "chk" : "";
     renderUpd();
     $("login").className = S.open_at_login ? "chk" : "";
+    $("beta").className = S.betas ? "chk" : "";
     $("detach").className = S.detached ? "chk" : "";
-    for (const id of ["login", "detach", "coloricons", "vtabs", "dockset", "cpill", "ppill"]) { $(id).setAttribute("role", "switch"); $(id).setAttribute("aria-checked", $(id).className === "chk"); }
+    for (const id of ["login", "detach", "beta", "coloricons", "vtabs", "dockset", "cpill", "ppill"]) { $(id).setAttribute("role", "switch"); $(id).setAttribute("aria-checked", $(id).className === "chk"); }
     $("sync").textContent = S.sync ? `Syncing through “${S.sync}”…` : "Sync with my other computers…";
     $("sync").className = S.sync ? "chk" : "";
     $("nosync").style.display = S.sync ? "" : "none";

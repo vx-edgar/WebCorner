@@ -100,6 +100,9 @@ pub struct Settings {
     /// Vertical tab column folded to site icons.
     pub tabs_collapsed: bool,
     pub open_at_login: bool,
+    /// Updates bring beta versions too. Not synced.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub betas: bool,
     /// Where the last download was saved; the save dialog starts there.
     pub download_dir: Option<std::path::PathBuf>,
     /// How much of what's behind the panel shows, in percent; text stays solid. Edgar picked 35.
@@ -134,7 +137,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, monitor: None, detached: false, float_at: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, download_dir: None, see_through: 35, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
+        Settings { edge: Edge::Right, monitor: None, detached: false, float_at: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, betas: false, download_dir: None, see_through: 35, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 

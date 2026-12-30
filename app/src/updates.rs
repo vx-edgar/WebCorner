@@ -3,8 +3,12 @@
 use crate::UserEvent;
 use drift_core::update;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tao::event_loop::EventLoopProxy;
+
+/// Betas count as updates too (the setting, for the threads here).
+pub static BETAS: AtomicBool = AtomicBool::new(false);
 
 /// Looks for a newer release on its own thread; a find comes back as `UserEvent::UpdateFound`.
 pub fn watch(dir: PathBuf, proxy: EventLoopProxy<UserEvent>) {
@@ -33,7 +37,7 @@ fn check(dir: &Path) -> Result<Option<(String, String)>, String> {
     let file = dir.join("latest.json");
     drift_core::fetch::get_file(update::LATEST_URL, &file).map_err(|e| e.to_string())?;
     let json = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
-    Ok(update::pick(&json, std::env::consts::OS, std::env::consts::ARCH, env!("CARGO_PKG_VERSION")))
+    Ok(update::pick(&json, std::env::consts::OS, std::env::consts::ARCH, env!("CARGO_PKG_VERSION"), BETAS.load(Ordering::Relaxed)))
 }
 
 /// Downloads the installer on its own thread, then starts the installing script.

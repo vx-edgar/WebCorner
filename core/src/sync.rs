@@ -35,6 +35,7 @@ pub fn shared_view(s: &Session) -> Session {
     st.device_id.clear();
     st.device_name.clear();
     st.open_at_login = true;
+    st.betas = false;
     c
 }
 
@@ -44,7 +45,7 @@ pub fn fingerprint(s: &Session) -> String {
 }
 
 /// Take another computer's pads, tabs and settings, keeping this computer's own: titles, selections,
-/// download folder, sync folder, monitor, detached place and open-at-login, what's showing (Home, Downloads), closed
+/// download folder, sync folder, monitor, detached place, open-at-login and betas, what's showing (Home, Downloads), closed
 /// tabs, and which tabs sleep or have news.
 pub fn adopt(local: &mut Session, remote: Session) {
     let tabs: HashMap<_, _> = local.pads.iter().flat_map(|p| &p.tabs).map(|t| (t.id, (t.title.clone(), t.asleep, t.attention))).collect();
@@ -83,6 +84,7 @@ pub fn adopt(local: &mut Session, remote: Session) {
     s.settings.device_id = mine.device_id.clone();
     s.settings.device_name = mine.device_name.clone();
     s.settings.open_at_login = mine.open_at_login;
+    s.settings.betas = mine.betas;
     (s.home, s.home_downloads, s.closed) = (local.home, local.home_downloads, std::mem::take(&mut local.closed));
     s.ensure_comms();
     *local = s;
@@ -256,6 +258,7 @@ mod tests {
         s.settings.download_dir = Some("/tmp".into());
         s.settings.monitor = Some(Default::default());
         s.settings.detached = true;
+        s.settings.betas = true;
         s.settings.float_at = Some((10, 20));
         assert_eq!(fingerprint(&s), before);
         s.settings.see_through = 50;
@@ -272,6 +275,7 @@ mod tests {
         let mut mac = Session::default();
         mac.settings.download_dir = Some("/Users/e/Downloads".into());
         mac.settings.open_at_login = false;
+        mac.settings.betas = true;
         mac.settings.detached = true;
         mac.settings.float_at = Some((10, 20));
         adopt(&mut mac, write_read(&win));
@@ -279,7 +283,7 @@ mod tests {
         assert_eq!(mac.pads.iter().filter(|p| p.comms).count(), 1);
         assert!(mac.settings.vertical_tabs);
         assert_eq!(mac.settings.download_dir, Some("/Users/e/Downloads".into()));
-        assert!(!mac.settings.open_at_login);
+        assert!(!mac.settings.open_at_login && mac.settings.betas);
         assert_eq!(mac.settings.monitor, None);
         assert_eq!((mac.settings.detached, mac.settings.float_at), (true, Some((10, 20))));
         assert!(mac.selected_pad.is_some() && mac.pads.iter().all(|p| p.selected_tab.is_some() != p.comms));

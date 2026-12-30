@@ -1097,6 +1097,12 @@ impl App {
                 s.settings.open_at_login = on;
                 platform::set_open_at_login(on);
             }
+            Command::SetBetas { on } => {
+                s.settings.betas = on;
+                updates::BETAS.store(on, Ordering::Relaxed);
+                self.update = None; // it may be a beta
+                updates::check_now(data_dir().join("updates"), self.proxy.clone());
+            }
             Command::SetTabsCollapsed { on } => s.settings.tabs_collapsed = on,
             Command::SetVerticalTabs { on } => s.settings.vertical_tabs = on, // sync_tabs below re-fits the page
             Command::SetCommsPill { on } => s.settings.comms_pill = on,
@@ -1321,6 +1327,8 @@ impl App {
             }
             UserEvent::VideoEnded => self.refresh_downloads(),
             UserEvent::Failed(name, error) => self.say_failed(&name, &error),
+            // A beta found just before they were turned off: that check's own answer follows.
+            UserEvent::UpdateFound(ver, _) if drift_core::update::is_beta(&ver) && !self.session.settings.betas => {}
             UserEvent::UpdateFound(ver, url) => {
                 let _ = self.chrome.evaluate_script(&format!("showUpdate({})", serde_json::Value::String(ver.clone())));
                 self.update = Some((ver, url));
@@ -1904,6 +1912,7 @@ fn main() -> wry::Result<()> {
         Event::NewEvents(StartCause::Init) => {
             app.tray = tray::install(&app.proxy);
             platform::edit_menu();
+            updates::BETAS.store(app.session.settings.betas, Ordering::Relaxed);
             updates::watch(data_dir().join("updates"), app.proxy.clone());
             *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30));
         }
