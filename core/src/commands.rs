@@ -80,7 +80,8 @@ pub enum Command {
     SetTabsCollapsed { on: bool },
     SetOpenAtLogin { on: bool },
     SetBetas { on: bool },
-    SetSeeThrough { percent: u8 },
+    /// For the light theme or the dark one: each has its own.
+    SetSeeThrough { percent: u8, light: bool },
     ChooseSyncFolder,
     StopSync,
     /// Home's "Pick up from": open what that computer has open.
@@ -186,7 +187,7 @@ pub fn ui_state_json(s: &Session, stay: bool, glass: bool) -> String {
             })
         })
         .collect();
-    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "detached": s.settings.detached, "monitor_chosen": s.settings.monitor.is_some(), "glass": glass, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "betas": s.settings.betas, "see_through": s.settings.see_through(), "see_through_max": crate::session::MAX_SEE_THROUGH, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "dock": s.settings.dock, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
+    json!({ "pads": pads, "favorites": s.favorites, "selected_pad": s.selected_pad, "stay": stay, "edge": s.settings.edge, "detached": s.settings.detached, "monitor_chosen": s.settings.monitor.is_some(), "glass": glass, "theme": s.settings.theme, "colors": s.settings.colors, "vertical_tabs": s.settings.vertical_tabs, "tabs_collapsed": s.settings.tabs_collapsed, "open_at_login": s.settings.open_at_login, "betas": s.settings.betas, "see_through": s.settings.see_through(false), "see_through_light": s.settings.see_through(true), "see_through_max": crate::session::MAX_SEE_THROUGH, "comms_pill": s.settings.comms_pill, "pads_pill": s.settings.pads_pill, "dock": s.settings.dock, "color_icons": s.settings.color_icons, "home": s.home, "home_view": if s.home_downloads { "downloads" } else { "home" }, "download_dir": s.settings.download_dir.as_ref().map(|d| d.display().to_string()), "device_name": s.settings.device_name, "sync": s.settings.sync_dir.as_ref().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned())) }).to_string()
 }
 
 #[cfg(test)]
@@ -205,7 +206,7 @@ mod tests {
         assert_eq!(parse(r#"{"cmd":"set_edge","edge":"bottom_right"}"#), Some(Command::SetEdge { edge: Edge::BottomRight }));
     }
     #[test] fn parses_look() {
-        assert_eq!(parse(r#"{"cmd":"set_see_through","percent":50}"#), Some(Command::SetSeeThrough { percent: 50 }));
+        assert_eq!(parse(r#"{"cmd":"set_see_through","percent":50,"light":true}"#), Some(Command::SetSeeThrough { percent: 50, light: true }));
         let v: serde_json::Value = serde_json::from_str(&ui_state_json(&Session::default(), false, false)).unwrap();
         assert_eq!(v["glass"], false);
         assert_eq!(v["theme"], "system");

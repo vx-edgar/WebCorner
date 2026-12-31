@@ -1089,8 +1089,8 @@ impl App {
             }
             Command::PinTab { pad, tab, on } => s.set_tab_pinned(pad, tab, on),
             Command::SetTabGroup { pad, tab, group } => s.set_tab_group(pad, tab, group.as_deref()),
-            Command::SetSeeThrough { percent } => {
-                s.settings.see_through = percent;
+            Command::SetSeeThrough { percent, light } => {
+                s.settings.set_see_through(light, percent);
                 self.restyle_comms();
             }
             Command::SetOpenAtLogin { on } => {

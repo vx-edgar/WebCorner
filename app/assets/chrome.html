@@ -412,7 +412,7 @@
   <button id="login"><span>Open at login<small>Starts WebPad with the computer</small></span></button>
   <div class="ssec">Look</div>
   <div class="setcard"><div class="lbl">Theme</div><div id="themes"></div></div>
-  <div class="setcard" id="seeset"><div class="lbl sends"><label for="see">See-through</label><span id="seename"></span></div>
+  <div class="setcard" id="seeset"><div class="lbl sends"><label for="see" id="seelbl"></label><span id="seename"></span></div>
     <input type="range" id="see" min="0" step="5"><div class="lbl sends"><span>Solid</span><span>Clear</span></div></div>
   <div class="setcard"><div class="lbl">Colors</div>
   <label class="crow">Accent<input type="color" data-c="accent"></label>
@@ -1165,7 +1165,15 @@
     if (e.key === "Enter" && g && p && menuTab) { send({ cmd: "set_tab_group", pad: p.id, tab: menuTab.id, group: g }); closeMenus(); $("newgroup").blur(); }
   };
   const setSee = n => { document.documentElement.style.setProperty("--t", 1 - n / 100); document.documentElement.style.setProperty("--k", Math.max(0, Math.min(100, (n - 35) * 3.33)) + "%"); $("seename").textContent = n + "%"; };
-  $("see").oninput = () => { setSee(+$("see").value); send({ cmd: "set_see_through", percent: +$("see").value }); };
+  // Dark and Light each keep their own; the slider is for the one showing.
+  const lightNow = matchMedia("(prefers-color-scheme: light)");
+  const renderSee = () => {
+    $("seelbl").textContent = `See-through in ${lightNow.matches ? "Light" : "Dark"}`;
+    const n = lightNow.matches ? S.see_through_light : S.see_through;
+    $("see").value = n; setSee(n);
+  };
+  lightNow.addEventListener("change", () => { $("see").blur(); renderSee(); });
+  $("see").oninput = () => { setSee(+$("see").value); send({ cmd: "set_see_through", percent: +$("see").value, light: lightNow.matches }); };
   $("coloricons").onclick = () => send({ cmd: "set_color_icons", on: !S.color_icons });
   $("login").onclick = () => send({ cmd: "set_open_at_login", on: !S.open_at_login });
   // Downloads list: filled by the app via renderDownloads(list).
@@ -1423,7 +1431,7 @@
     if (document.activeElement !== $("devname")) $("devname").value = S.device_name || "";
     $("seeset").style.display = S.glass ? "" : "none";
     $("see").max = S.see_through_max;
-    if (document.activeElement !== $("see")) { $("see").value = S.see_through; setSee(S.see_through); }
+    if (document.activeElement !== $("see")) renderSee();
     const t = p && p.tabs.find(x => x.id === p.selected_tab);
     if (document.activeElement !== $("addr")) $("addr").value = S.vertical_tabs && t ? t.url : "";
     $("shield").classList.toggle("on", !!(p && p.shields));

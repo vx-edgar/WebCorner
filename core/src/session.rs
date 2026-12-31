@@ -59,15 +59,15 @@ impl Colors {
     }
 
     /// Script that puts the colors and the See-through setting on a Comms page (glass.js reads --wp-accent,
-    /// --wp-out, --wp-in and --wp-tint).
-    fn page_js(&self, tint: f64) -> String {
+    /// --wp-out, --wp-in, --wp-tint and --wp-tint-light).
+    fn page_js(&self, tint: f64, tint_light: f64) -> String {
         let c = self.clone().clean();
         let set = |name: &str, v: &Option<String>| match v {
             Some(v) => format!("s.setProperty('{name}','{v}');"),
             None => format!("s.removeProperty('{name}');"),
         };
         format!(
-            "(function a(){{const e=document.documentElement;if(!e){{document.addEventListener('readystatechange',a,{{once:true}});return}}const s=e.style;s.setProperty('--wp-tint','{tint:.2}');{}{}{}}})();",
+            "(function a(){{const e=document.documentElement;if(!e){{document.addEventListener('readystatechange',a,{{once:true}});return}}const s=e.style;s.setProperty('--wp-tint','{tint:.2}');s.setProperty('--wp-tint-light','{tint_light:.2}');{}{}{}}})();",
             set("--wp-accent", &c.accent),
             set("--wp-out", &c.mine),
             set("--wp-in", &c.theirs)
@@ -106,7 +106,9 @@ pub struct Settings {
     /// Where the last download was saved; the save dialog starts there.
     pub download_dir: Option<std::path::PathBuf>,
     /// How much of what's behind the panel shows, in percent; text stays solid. Edgar picked 35.
+    /// This one is the dark theme's; the light theme's is its own once either is changed (`None` = the same).
     pub see_through: u8,
+    pub see_through_light: Option<u8>,
     /// Comms' tabs in a floating pill at the bottom (true) or in the bar at the top.
     pub comms_pill: bool,
     /// The same for every other pad.
@@ -125,19 +127,25 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn see_through(&self) -> u8 {
-        self.see_through.min(MAX_SEE_THROUGH)
+    pub fn see_through(&self, light: bool) -> u8 {
+        if light { self.see_through_light.unwrap_or(self.see_through) } else { self.see_through }.min(MAX_SEE_THROUGH)
+    }
+
+    pub fn set_see_through(&mut self, light: bool, percent: u8) {
+        let lights = self.see_through_light.get_or_insert(self.see_through);
+        *(if light { lights } else { &mut self.see_through }) = percent;
     }
 
     /// The script that gives a Comms page WebPad's look.
     pub fn page_js(&self) -> String {
-        self.colors.page_js(1.0 - self.see_through() as f64 / 100.0)
+        let tint = |light| 1.0 - self.see_through(light) as f64 / 100.0;
+        self.colors.page_js(tint(false), tint(true))
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { edge: Edge::Right, monitor: None, detached: false, float_at: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, betas: false, download_dir: None, see_through: 35, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
+        Settings { edge: Edge::Right, monitor: None, detached: false, float_at: None, panel_width: 480, panel_height: 720, vertical_tabs: false, tabs_collapsed: false, open_at_login: true, betas: false, download_dir: None, see_through: 35, see_through_light: None, comms_pill: true, pads_pill: false, dock: true, color_icons: false, theme: Theme::System, colors: Colors::default(), sync_dir: None, device_id: String::new(), device_name: String::new() }
     }
 }
 
@@ -1613,10 +1621,22 @@ mod tests {
     #[test]
     fn see_through_replaces_the_old_glass_settings() {
         let old: Settings = serde_json::from_str(r#"{"opacity":60,"glass":3,"material":"mica"}"#).unwrap();
-        assert_eq!(old.see_through(), 35);
+        assert_eq!(old.see_through(false), 35);
         let s = Settings { see_through: 100, ..Default::default() };
-        assert_eq!(s.see_through(), MAX_SEE_THROUGH);
+        assert_eq!(s.see_through(false), MAX_SEE_THROUGH);
         assert!(s.page_js().contains(&format!("'--wp-tint','{:.2}'", 1.0 - MAX_SEE_THROUGH as f64 / 100.0)));
+    }
+
+    #[test]
+    fn dark_and_light_keep_their_own_see_through() {
+        let mut s: Settings = serde_json::from_str(r#"{"see_through":60}"#).unwrap(); // from before they were separate
+        assert_eq!((s.see_through(false), s.see_through(true)), (60, 60));
+        s.set_see_through(false, 20);
+        assert_eq!((s.see_through(false), s.see_through(true)), (20, 60));
+        s.set_see_through(true, 5);
+        assert_eq!((s.see_through(false), s.see_through(true)), (20, 5));
+        let js = s.page_js();
+        assert!(js.contains("'--wp-tint','0.80'") && js.contains("'--wp-tint-light','0.95'"));
     }
 
     #[test]

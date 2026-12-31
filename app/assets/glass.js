@@ -38,7 +38,7 @@
     body, input, textarea, button, [contenteditable], body *:not([class*="icon" i]):not(i):not(code):not(pre) { font-family: var(--wp-font) !important; }
     ${skin ? `:root, body, body[class], [data-theme], .theme-dark, .theme-light { ${skinVars} } ${skin[2]}` : ""}
     html, body { background: transparent !important; }
-    ${/Windows/.test(navigator.userAgent) ? "html { background: rgba(246, 246, 246, var(--wp-tint, .65)) !important; } @media (prefers-color-scheme: dark) { html { background: rgba(0, 0, 0, var(--wp-tint, .65)) !important; } } /* the panel's own layer (chrome.html --t) isn't behind pages there */" : ""}
+    ${/Windows/.test(navigator.userAgent) ? "html { background: rgba(246, 246, 246, var(--wp-tint-light, .65)) !important; } @media (prefers-color-scheme: dark) { html { background: rgba(0, 0, 0, var(--wp-tint, .65)) !important; } } /* the panel's own layer (chrome.html --t) isn't behind pages there */" : ""}
     ${app ? `:root, body, body[class], [data-theme], .theme-dark, .theme-light { ${vars(app[1])} }` : ""}`;
   // Names this page defines but the lists above miss (apps rename their variables): background-like
   // ones turn to glass, bubble-like ones take the WebPad bubble colors. Looked up again as the app loads.
