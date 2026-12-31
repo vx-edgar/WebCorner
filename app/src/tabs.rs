@@ -603,7 +603,7 @@ fn build_view(
         });
     }
     if shields {
-        builder = builder.with_initialization_script(include_str!("../assets/fingerprint.js"));
+        builder = builder.with_initialization_script(include_str!("../assets/fingerprint.js")).with_initialization_script(include_str!("../assets/yt-ads.js"));
     }
     // macOS upgrades every load to https with a WebKit rule list instead (this handler also sees iframes there).
     #[cfg(not(target_os = "macos"))]
