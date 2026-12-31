@@ -17,7 +17,21 @@ pub const BROWSER_ARGS: &str =
 pub fn configure_event_loop(_el: &mut EventLoop<UserEvent>) {}
 
 pub fn window_builder(b: WindowBuilder) -> WindowBuilder {
-    b.with_skip_taskbar(true)
+    // Windows leaves a window that paints nothing solid white, which hides the Acrylic. GDI's black is see-through.
+    b.with_skip_taskbar(true).with_background_color((0, 0, 0, 0))
+}
+
+/// Windows swaps Acrylic for flat grey once another app is clicked, which for a pinned panel is most of the
+/// time. So the window always tells it that it's the active one; that changes nothing else, it has no title bar.
+pub fn keep_glass(window: &tao::window::Window) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::WM_NCACTIVATE;
+    unsafe extern "system" fn active(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+        unsafe { DefSubclassProc(hwnd, msg, if msg == WM_NCACTIVATE { WPARAM(1) } else { wp }, lp) }
+    }
+    let _ = unsafe { SetWindowSubclass(HWND(window.hwnd() as *mut _), Some(active), 1, 0) };
 }
 
 /// The foreground top-level window. Used instead of tao's Focused events, which fire `false`

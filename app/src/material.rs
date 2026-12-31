@@ -9,6 +9,7 @@ pub fn apply(window: &Window) -> bool {
     #[cfg(target_os = "windows")]
     {
         // Acrylic, not Mica: Mica only shows the wallpaper, so it never looks see-through.
+        crate::platform::keep_glass(window);
         window_vibrancy::apply_acrylic(window, Some((0, 0, 0, 60))).is_ok()
     }
     #[cfg(target_os = "macos")]
