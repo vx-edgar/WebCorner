@@ -386,6 +386,34 @@ pub fn round_corners(window: &tao::window::Window, radius: f64) {
     window.set_has_shadow(true);
 }
 
+/// A fullscreen video covers the menu bar and the Dock, into the screen's corners.
+pub fn cover_screen(window: &tao::window::Window, on: bool) {
+    use objc2::{ffi, msg_send, runtime::{AnyClass, Imp, Sel}, sel};
+    use objc2_app_kit::{NSFloatingWindowLevel, NSScreen, NSStatusWindowLevel, NSWindow};
+    use objc2_foundation::NSRect;
+    use tao::platform::macos::WindowExtMacOS;
+    // macOS pushes a window that would cover the menu bar down below it, which cut off the video's
+    // bottom. AppKit asks the window's class about that; tao's has no answer of its own, so add one.
+    extern "C-unwind" fn constrain(w: &NSWindow, _: Sel, frame: NSRect, screen: *mut NSScreen) -> NSRect {
+        if w.level() >= NSStatusWindowLevel {
+            return frame;
+        }
+        unsafe { msg_send![super(w, objc2::class!(NSWindow)), constrainFrameRect: frame, toScreen: screen] }
+    }
+    let Some(w) = (unsafe { (window.ns_window() as *const NSWindow).as_ref() }) else { return };
+    let class: *mut AnyClass = unsafe { msg_send![w, class] };
+    unsafe {
+        let sel = sel!(constrainFrameRect:toScreen:);
+        if let Some(m) = objc2::class!(NSWindow).instance_method(sel) {
+            let imp: Imp = std::mem::transmute(constrain as extern "C-unwind" fn(_, _, _, _) -> _);
+            // Does nothing when the class already has it.
+            ffi::class_addMethod(class, sel, imp, ffi::method_getTypeEncoding(m));
+        }
+    }
+    w.setLevel(if on { NSStatusWindowLevel } else { NSFloatingWindowLevel });
+    round_corners(window, if on { 0.0 } else { crate::material::RADIUS });
+}
+
 /// Clip a page's web view to rounded corners (`radius` in points; the layer keeps it across resizes).
 pub fn round_view(view: &wry::WebView, _w: i32, _h: i32, radius: i32) {
     use objc2::msg_send;

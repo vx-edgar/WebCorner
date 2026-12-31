@@ -380,14 +380,19 @@ pub fn attach_keys(view: &wry::WebView, proxy: &EventLoopProxy<UserEvent>) {
 }
 
 /// Windows 11 rounds the window, pages included (DWM clips child windows too). Windows 10 stays square.
-pub fn round_corners(window: &tao::window::Window, _radius: f64) {
+pub fn round_corners(window: &tao::window::Window, radius: f64) {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
-    let pref = DWMWCP_ROUND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND};
+    let pref = if radius > 0.0 { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
     let _ = unsafe {
         DwmSetWindowAttribute(HWND(window.hwnd() as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, std::ptr::from_ref(&pref).cast::<core::ffi::c_void>(), std::mem::size_of_val(&pref) as u32)
     };
+}
+
+/// A fullscreen video reaches into the screen's corners; the taskbar already stays under it.
+pub fn cover_screen(window: &tao::window::Window, on: bool) {
+    round_corners(window, if on { 0.0 } else { crate::material::RADIUS });
 }
 
 /// Clip a page's web view to rounded corners. `w`/`h`/`radius` in physical pixels; redo after each resize.

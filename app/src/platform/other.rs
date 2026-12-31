@@ -72,6 +72,7 @@ pub fn device_name() -> String {
     "This computer".into()
 }
 pub fn round_corners(_window: &tao::window::Window, _radius: f64) {}
+pub fn cover_screen(_window: &tao::window::Window, _on: bool) {}
 pub fn keep_visible(_window: &tao::window::Window) {}
 pub fn round_view(_view: &wry::WebView, _w: i32, _h: i32, _radius: i32) {}
 

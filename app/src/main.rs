@@ -817,6 +817,9 @@ impl App {
         let content = self.content_rect();
         self.tabs.sync(&self.window, &self.session, content, self.scale, &mut self.pads, &self.proxy);
         if let Some(t) = self.fullscreen {
+            if self.tabs.get(t).is_none() {
+                return self.set_fullscreen(t, false); // its tab was closed
+            }
             self.tabs.fill(t, Rect { x: 0, y: 0, w: self.win.0, h: self.win.1 });
         }
         if self.menu.is_some() {
@@ -830,12 +833,15 @@ impl App {
             let m = self.on;
             self.fullscreen = Some(tab);
             self.win = (m.w, m.h); // before the resize, so on_resized takes it as our own
+            platform::cover_screen(&self.window, true);
             self.window.set_outer_position(units::pos(m.x, m.y));
             self.window.set_inner_size(units::size(m.w, m.h));
+            self.window.set_outer_position(units::pos(m.x, m.y)); // a Mac window can grow from its bottom corner
             let _ = self.chrome.set_bounds(units::bounds(Rect { x: 0, y: 0, w: m.w, h: m.h }));
             self.sync_tabs();
         } else if self.fullscreen == Some(tab) {
             self.fullscreen = None;
+            platform::cover_screen(&self.window, false);
             self.relayout();
         }
     }
@@ -1514,7 +1520,13 @@ impl App {
                 self.session.set_tab_title(tab, &title);
                 self.refresh_ui(); // not saved on its own: some pages tick their title every second
             }
-            UserEvent::PopupOpened => platform::raise_popups(),
+            UserEvent::PopupOpened => {
+                // It would open under the video: leave fullscreen, like other browsers do.
+                if let Some(v) = self.fullscreen.and_then(|t| self.tabs.get(t)) {
+                    let _ = v.evaluate_script("document.exitFullscreen?.()");
+                }
+                platform::raise_popups();
+            }
             UserEvent::Fullscreen(tab, on) => self.set_fullscreen(tab, on),
             UserEvent::PageDrop(tab, paths, (x, y)) => {
                 let (x, y) = self.tabs.page_point(tab, (x, y), self.win.1);
